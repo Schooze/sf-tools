@@ -438,6 +438,8 @@ pub async fn move_trajectory(
     })
     .await
 }
+const TERMINAL_HELP: &str = include_str!("../../shared/terminal-help.txt");
+
 fn terminal(s: &Session, command: &str) -> Result<String, String> {
     let parts: Vec<&str> = command.split_whitespace().collect();
     if parts.is_empty() {
@@ -461,20 +463,64 @@ fn terminal(s: &Session, command: &str) -> Result<String, String> {
             text.parse().map_err(|_| "Unknown register".into())
         }
     };
-    match parts[0]{
-  "help"=>Ok("help | status | get_param | read <register> | write <register> <values...> | set_mode <mode> | enable <mode> | disable | set_current <A> | set_speed <RPM> | set_position <deg> | save_config | reboot\nCommissioning and PVT use their dedicated pages. No hardware clear-fault command exists.".into()),
-  "status"=>Ok(serde_json::to_string_pretty(&s.sample()).unwrap()),
-  "get_param"=>Ok(serde_json::to_string_pretty(&s.read_config(t)?).unwrap()),
-  "read"=>Ok(format!("{:?}",s.read(address(parts.get(1).ok_or("Missing register")?)?,t)?)),
-  "write"=>{let a=address(parts.get(1).ok_or("Missing register")?)?;let v=(2..parts.len()).map(numeric).collect::<Result<Vec<_>,_>>()?;write_verified(s,a,&v,t)?;Ok("Written and read back where supported".into())},
-  "set_mode"=>{write_verified(s,14,&[numeric(1)?],t)?;Ok("Mode verified".into())},
-  "enable"=>{let mode=numeric(1)?;validate(14,&[mode])?;if mode==0.{return Err("Choose an active mode".into());}s.write(102,&[0.],t)?;s.enabled.store(false,Ordering::SeqCst);s.write(102,&[1.],t)?;write_verified(s,14,&[mode],t)?;s.enabled.store(true,Ordering::SeqCst);Ok("Motor enabled; mode verified".into())},
-  "disable"=>{s.write(102,&[0.],t)?;s.enabled.store(false,Ordering::SeqCst);Ok("Disable acknowledged".into())},
-  "set_current"|"set_speed"|"set_position"=>{let a=match parts[0]{"set_current"=>54,"set_speed"=>55,_=>56};write_verified(s,a,&[numeric(1)?],t)?;Ok("Setpoint verified".into())},
-  "save_config"=>{s.write(8,&[],t)?;Ok("Flash save acknowledged".into())},
-  "reboot"=>{s.write(6,&[],t)?;s.close();Ok("Reset sent; ACK is not guaranteed. Reconnect to verify.".into())},
-  _=>Err(format!("Unknown command '{}'. Type help.",parts[0])),
- }
+    match parts[0] {
+        "help" => Ok(TERMINAL_HELP.into()),
+        "status" => Ok(serde_json::to_string_pretty(&s.sample()).unwrap()),
+        "get_param" => Ok(serde_json::to_string_pretty(&s.read_config(t)?).unwrap()),
+        "read" => Ok(format!(
+            "{:?}",
+            s.read(address(parts.get(1).ok_or("Missing register")?)?, t)?
+        )),
+        "write" => {
+            let a = address(parts.get(1).ok_or("Missing register")?)?;
+            let v = (2..parts.len())
+                .map(numeric)
+                .collect::<Result<Vec<_>, _>>()?;
+            write_verified(s, a, &v, t)?;
+            Ok("Written and read back where supported".into())
+        }
+        "set_mode" => {
+            write_verified(s, 14, &[numeric(1)?], t)?;
+            Ok("Mode verified".into())
+        }
+        "enable" => {
+            let mode = numeric(1)?;
+            validate(14, &[mode])?;
+            if mode == 0. {
+                return Err("Choose an active mode".into());
+            }
+            s.write(102, &[0.], t)?;
+            s.enabled.store(false, Ordering::SeqCst);
+            s.write(102, &[1.], t)?;
+            write_verified(s, 14, &[mode], t)?;
+            s.enabled.store(true, Ordering::SeqCst);
+            Ok("Motor enabled; mode verified".into())
+        }
+        "disable" => {
+            s.write(102, &[0.], t)?;
+            s.enabled.store(false, Ordering::SeqCst);
+            Ok("Disable acknowledged".into())
+        }
+        "set_current" | "set_speed" | "set_position" => {
+            let a = match parts[0] {
+                "set_current" => 54,
+                "set_speed" => 55,
+                _ => 56,
+            };
+            write_verified(s, a, &[numeric(1)?], t)?;
+            Ok("Setpoint verified".into())
+        }
+        "save_config" => {
+            s.write(8, &[], t)?;
+            Ok("Flash save acknowledged".into())
+        }
+        "reboot" => {
+            s.write(6, &[], t)?;
+            s.close();
+            Ok("Reset sent; ACK is not guaranteed. Reconnect to verify.".into())
+        }
+        _ => Err(format!("Unknown command '{}'. Type help.", parts[0])),
+    }
 }
 #[tauri::command]
 pub async fn execute_terminal(
@@ -482,7 +528,7 @@ pub async fn execute_terminal(
     state: State<'_, AppState>,
 ) -> Result<String, String> {
     if command.trim() == "help" {
-        return Ok("help | status | get_param | read <name/address> | write <name/address> <value> | set_mode <0/1/2/3/4/6> | enable <mode> | disable | set_current <A> | set_speed <RPM> | set_position <deg> | save_config | reboot".into());
+        return Ok(TERMINAL_HELP.into());
     }
     if command.trim() == "estop" {
         let s = state.session()?;

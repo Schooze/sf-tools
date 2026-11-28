@@ -1,0 +1,36 @@
+SF-Tools terminal
+Use one command per line. Commands other than help require a connection.
+
+INFORMATION
+  help                              Show this guide (also available offline)
+  status                            Read device status and telemetry
+  get_param                         Read configuration
+
+REGISTERS
+  read <name/address>               Read a register
+  write <name/address> <values...>   Write values; verify readback where supported
+  Addresses accept decimal or hexadecimal (0x...).
+
+MOTION
+  set_mode <mode>                   Set control mode
+  enable <mode>                     Enable motor output in the specified mode
+  disable                           Disable motor output
+  estop                             Disable output and stop PVT
+  set_current <A>                   Set reference current in amperes
+  set_speed <RPM>                   Set reference speed in RPM
+  set_position <deg>                Set reference position in degrees
+
+  Modes: 0 Disable, 1 Torque, 2 Speed, 3 Position, 4 Impedance, 6 Voltage.
+  enable requires an active mode; mode 0 is not accepted. Audio (5) is unavailable.
+
+CONFIGURATION
+  save_config                       Save device configuration to flash
+  reboot                            Restart the controller; reconnect afterward
+
+EXAMPLES
+  read actual_rpm
+  read 0x0E
+  status
+
+Writes apply to the device; save_config is a separate persistence step.
+Commissioning and PVT use their dedicated pages. No hardware clear-fault command exists.

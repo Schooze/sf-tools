@@ -12,7 +12,7 @@ import {
   version,
 } from './paths.mjs';
 
-const previousVersion = process.env.SF_TOOLS_TEST_PREVIOUS_VERSION ?? '0.2.2';
+const previousVersion = process.env.SF_TOOLS_TEST_PREVIOUS_VERSION ?? '0.2.3';
 assert.match(previousVersion, /^\d+\.\d+\.\d+$/);
 
 // Exercise the generated production NSIS flow under a unique identity. Never

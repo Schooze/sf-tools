@@ -2,20 +2,22 @@
 
 ## Install SF-Tools
 
-Run `SF-Tools-0.2.3-windows-x64-setup.exe` and follow the installer. It checks for WebView2 Runtime and downloads it if missing, so an initial runtime installation requires internet access.
+Run `SF-Tools-0.2.4-windows-x64-setup.exe` and follow the installer. It checks for WebView2 Runtime and downloads it if missing, so an initial runtime installation requires internet access.
 
-If a previous installer-based SF-Tools installation exists for the current Windows user, Setup displays **Existing installation detected**. Choose **Update existing installation to 0.2.3 (keep settings)** to reuse its location without uninstalling it, or choose to uninstall the previous version first. Cancel leaves the existing installation unchanged. Running the same version offers repair/reinstall; in-place downgrade is disabled. Portable copies are standalone files and are not registered installations, so Setup cannot discover arbitrary portable copies.
+If a previous installer-based SF-Tools installation exists for the current Windows user, Setup displays **Existing installation detected**. Choose **Update existing installation to 0.2.4 (keep settings)** to reuse its location without uninstalling it, or choose to uninstall the previous version first. Cancel leaves the existing installation unchanged. Running the same version offers repair/reinstall; in-place downgrade is disabled. Portable copies are standalone files and are not registered installations, so Setup cannot discover arbitrary portable copies.
 
-Alternatively, copy `SF-Tools-0.2.3-windows-x64.exe` anywhere, including the Desktop. The portable file prepares its embedded components in the current user's application-data cache. You do not need a DLL beside the EXE. The system WebView2 Runtime is still required.
+Alternatively, copy `SF-Tools-0.2.4-windows-x64.exe` anywhere, including the Desktop. The portable file prepares its embedded components in the current user's application-data cache. You do not need a DLL beside the EXE. The system WebView2 Runtime is still required.
 
 Both distributions use the same application entry point. The portable build is separate from the private engine under `src-tauri/target/`, which is an intermediate build artifact.
 
 ## Connect
 
-1. Attach the controller through USB serial.
+1. Attach the controller through USB serial, before or after opening SF-Tools. While disconnected, the port list refreshes automatically about every 1.5 seconds; **Refresh Ports** is also available.
 2. Select the COM port, baud rate (default 115200), and node (default 0).
 3. Connect. SF-Tools checks firmware version and node identity before showing a connected state.
 4. For a hardware-free session, select **SIMULATOR** explicitly.
+
+Port discovery lists available serial ports; it does not automatically connect or enable output. If a selected port disappears while disconnected, the selector falls back to an available port. After a connection is lost, reconnect explicitly.
 
 One node is selected at a time. Switching nodes stops the old subscriptions, clears displayed measurements, and loads the new configuration. Switching is unavailable during commissioning or PVT upload.
 
@@ -55,3 +57,7 @@ PVT CSV files use the header `position_deg,velocity_deg_s`. Upload appends point
 **E-STOP** cancels pending movement commands, prioritizes motor disable through register 102, then stops PVT through register 104. The displayed result follows device responses. Firmware has no commissioning-abort register, so disabling output does not prove its internal measurement routine has stopped.
 
 Read the [firmware limitations](firmware-compatibility.md) before interpreting device results.
+
+## Terminal help
+
+Open **Terminal**, enter `help`, and choose **Run**. The guide works without a connection and groups commands by information, registers, motion, and configuration. It includes mode numbers, units, and read-only examples. Device writes take effect separately from `save_config`, which persists configuration to flash.

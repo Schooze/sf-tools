@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4 - 2026-11-29
+
+- Refresh the serial-port list automatically while disconnected, including devices attached after startup. Preserve an available selection, prevent overlapping scans, and retain manual refresh and explicit Connect.
+- Keep minimize, maximize, and close visible when resizing the window. Let search shrink and truncate the device indicator without wrapping.
+- Replace the terminal's single-line Help with grouped commands, descriptions, mode values, units, examples, and the supported E-STOP command. Share the same guide for offline and connected Help.
+- Add port-discovery regressions and native UI checks for hot-plug enumeration, compact title bars, and Help. No board firmware update is required.
+
 ## 0.2.3 - 2026-11-28
 
 - Handle the pinned firmware's 1023/1024 cogging transfer after its recording-complete event: permit an explicit on-drive manual test and save, while retaining a partial-capture warning.

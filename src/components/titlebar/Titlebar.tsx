@@ -693,46 +693,49 @@ export const Titlebar: React.FC = () => {
           </div>
         </div>
 
-        {/* Left Drag Spacer (Wide grab area for dragging window) */}
-        <div data-tauri-drag-region className="flex-1 h-full min-w-[24px]" />
-
         {/* Center: Search / Command Palette Bar */}
-        <div className="w-80 sm:w-96 flex-shrink-0" data-no-drag>
+        <div className="flex-1 min-w-0 max-w-96 mx-4" data-no-drag>
           <button
+            aria-label="Search parameters, actions, commands"
             onClick={() => setCommandPaletteOpen(true)}
             className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg bg-surface border border-border hover:border-borderHover hover:bg-surface-hover text-sf-subtle text-xs transition-colors"
           >
-            <div className="flex items-center space-x-2">
-              <Search size={13} className="text-sf-muted" />
-              <span className="truncate">Search parameters, actions, commands...</span>
+            <div className="flex items-center space-x-2 min-w-0">
+              <Search size={13} className="text-sf-muted shrink-0" />
+              <span className="truncate hidden lg:inline">
+                Search parameters, actions, commands...
+              </span>
+              <span className="truncate lg:hidden">Search...</span>
             </div>
-            <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-background rounded border border-border text-sf-muted">
+            <kbd className="hidden xl:inline-block shrink-0 ml-2 px-1.5 py-0.5 text-[10px] font-mono bg-background rounded border border-border text-sf-muted">
               Ctrl+K
             </kbd>
           </button>
         </div>
 
-        {/* Right Drag Spacer (Wide grab area for dragging window) */}
-        <div data-tauri-drag-region className="flex-1 h-full min-w-[24px]" />
-
         {/* Right: Device indicator & Window Controls */}
-        <div className="flex items-center space-x-2">
-          <div className="hidden sm:flex items-center space-x-2 pr-2 border-r border-border">
-            <div className="flex items-center space-x-1.5 px-2 py-1 rounded-md bg-surface border border-border text-[11px]">
+        <div className="flex items-center space-x-2 shrink-0 ml-auto">
+          <div className="hidden sm:flex items-center space-x-2 pr-2 border-r border-border min-w-0">
+            <div
+              className="flex items-center space-x-1.5 px-2 py-1 rounded-md bg-surface border border-border text-[11px] min-w-0 max-w-40 xl:max-w-64 whitespace-nowrap"
+              title={`${isConnected ? deviceInfo?.name || 'SF Controller' : 'No Device'} (${selectedPort})`}
+            >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                   isConnected ? 'bg-emerald-400 animate-pulse-subtle' : 'bg-zinc-500'
                 }`}
               />
-              <span className="text-sf-text font-medium">
+              <span className="text-sf-text font-medium truncate">
                 {isConnected ? deviceInfo?.name || 'SF Controller' : 'No Device'}
               </span>
-              <span className="text-sf-subtle font-mono text-[10px]">({selectedPort})</span>
+              <span className="text-sf-subtle font-mono text-[10px] truncate">
+                ({selectedPort})
+              </span>
             </div>
           </div>
 
           {/* Window controls */}
-          <div className="flex items-center">
+          <div className="flex items-center shrink-0">
             <button
               onClick={handleMinimize}
               className="w-8 h-7 flex items-center justify-center rounded hover:bg-surface-hover text-sf-muted hover:text-white transition-colors"

@@ -52,7 +52,7 @@ export const TerminalView: React.FC = () => {
       }
     >
       <Card title="Terminal">
-        <pre className="min-h-48 max-h-96 overflow-auto whitespace-pre-wrap select-text text-xs font-mono text-sf-text">
+        <pre className="min-h-48 max-h-96 overflow-auto whitespace-pre-wrap break-words select-text text-[13px] leading-relaxed font-mono text-sf-text">
           {logs.join('\n\n') || 'Type help for supported commands.'}
         </pre>
         <form

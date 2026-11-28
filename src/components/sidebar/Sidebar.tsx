@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { startPortDiscovery } from '../../lib/port-discovery';
 import {
   Home,
   Sliders,
@@ -40,7 +41,13 @@ export const Sidebar: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
 
   useEffect(() => {
-    fetchPorts();
+    return startPortDiscovery(
+      () => fetchPorts(true),
+      () => {
+        const state = useConnectionStore.getState();
+        return !state.isConnected && !state.isConnecting;
+      },
+    );
   }, [fetchPorts]);
 
   const startResizing = useCallback((mouseDownEvent: React.MouseEvent) => {
@@ -120,7 +127,7 @@ export const Sidebar: React.FC = () => {
               </div>
             </div>
             <button
-              onClick={fetchPorts}
+              onClick={() => void fetchPorts()}
               title="Refresh Ports"
               className="p-1 rounded hover:bg-surface text-sf-subtle hover:text-white transition-colors"
             >
@@ -188,9 +195,10 @@ export const Sidebar: React.FC = () => {
           <div className="flex items-center space-x-1.5">
             <select
               value={selectedPort}
+              aria-label="Serial port"
               onChange={(e) => setSelectedPort(e.target.value)}
-              disabled={isConnected}
-              className="flex-1 bg-surface border border-border rounded-lg px-2 py-1.5 text-xs text-sf-text focus:outline-none focus:border-blue-500 disabled:opacity-60 font-mono"
+              disabled={isConnected || isConnecting}
+              className="flex-1 min-w-0 bg-surface border border-border rounded-lg px-2 py-1.5 text-xs text-sf-text focus:outline-none focus:border-blue-500 disabled:opacity-60 font-mono"
             >
               {availablePorts.map((p) => (
                 <option key={p.name} value={p.name}>

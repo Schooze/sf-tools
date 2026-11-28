@@ -3161,7 +3161,7 @@ dependencies = [
 
 [[package]]
 name = "sf-tools"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "byteorder",
  "log",

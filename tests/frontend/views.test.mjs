@@ -29,8 +29,158 @@ const result = await build({
 const { writeFile, mkdir } = await import('node:fs/promises');
 await mkdir('artifacts/test-cache', { recursive: true });
 await writeFile('artifacts/test-cache/view-harness.mjs', result.outputFiles[0].text);
-const { renderView, coggingHarness: h } =
-  await import('../../artifacts/test-cache/view-harness.mjs');
+const {
+  renderView,
+  coggingHarness: h,
+  startPortDiscovery,
+} = await import('../../artifacts/test-cache/view-harness.mjs');
+
+test('port discovery scans after startup, pauses while connected, and cancels on unmount', async () => {
+  let scans = 0;
+  let disconnected = true;
+  let next;
+  let cancelled;
+  const stop = startPortDiscovery(
+    async () => {
+      scans++;
+    },
+    () => disconnected,
+    1500,
+    {
+      setTimeout: (callback, delay) => {
+        assert.equal(delay, 1500);
+        next = callback;
+        return 42;
+      },
+      clearTimeout: (id) => {
+        cancelled = id;
+      },
+    },
+  );
+  await new Promise(setImmediate);
+  assert.equal(scans, 1);
+  await next();
+  assert.equal(scans, 2);
+  disconnected = false;
+  await next();
+  assert.equal(scans, 2);
+  disconnected = true;
+  await next();
+  assert.equal(scans, 3);
+  stop();
+  assert.equal(cancelled, 42);
+  await next();
+  assert.equal(scans, 3);
+});
+
+test('stopping discovery during a pending scan never schedules another scan', async () => {
+  let finish;
+  let scheduled = 0;
+  const stop = startPortDiscovery(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    () => true,
+    1500,
+    {
+      setTimeout: () => {
+        scheduled++;
+      },
+      clearTimeout: () => {},
+    },
+  );
+  stop();
+  finish();
+  await new Promise(setImmediate);
+  assert.equal(scheduled, 0);
+});
+
+test('serial discovery coalesces scans and preserves selection without opening a port', async () => {
+  const { SFBridge: bridge, useConnectionStore: store } = h;
+  const original = { ...bridge };
+  const snapshot = store.getState();
+  const simulator = { name: 'SIMULATOR', description: 'Simulator', is_virtual: true };
+  const com = { name: 'COM9', description: 'USB serial', is_virtual: false };
+  let resolve;
+  let scans = 0;
+  bridge.listPorts = () => {
+    scans++;
+    return new Promise((r) => {
+      resolve = r;
+    });
+  };
+  bridge.connectDevice = () => {
+    throw Error('Discovery must not open a port');
+  };
+  try {
+    store.setState({
+      isConnected: false,
+      isConnecting: false,
+      selectedPort: 'COM9',
+      availablePorts: [simulator, com],
+    });
+    const first = store.getState().fetchPorts(true);
+    const second = store.getState().fetchPorts();
+    assert.equal(scans, 1);
+    resolve([com, simulator]);
+    await Promise.all([first, second]);
+    assert.equal(store.getState().selectedPort, 'COM9');
+    bridge.listPorts = async () => [simulator];
+    await store.getState().fetchPorts(true);
+    assert.equal(store.getState().selectedPort, 'SIMULATOR');
+    bridge.listPorts = async () => [simulator, com];
+    await store.getState().fetchPorts(true);
+    assert.equal(store.getState().selectedPort, 'SIMULATOR');
+    assert.deepEqual(store.getState().availablePorts, [simulator, com]);
+    store.setState({ isConnecting: true, selectedPort: 'COM9' });
+    bridge.listPorts = async () => [simulator];
+    await store.getState().fetchPorts(true);
+    assert.equal(store.getState().selectedPort, 'COM9');
+    store.setState({ isConnecting: false, isConnected: true });
+    await store.getState().fetchPorts();
+    assert.equal(store.getState().selectedPort, 'COM9');
+  } finally {
+    Object.assign(bridge, original);
+    store.setState(snapshot);
+  }
+});
+
+test('background scan failure keeps ports, avoids repeated alerts, and retries successfully', async () => {
+  const { SFBridge: bridge, useConnectionStore: store, useAppStore: app } = h;
+  const original = { ...bridge };
+  const snapshot = store.getState();
+  const addToast = app.getState().addToast;
+  const errors = [];
+  app.setState({ addToast: (...args) => errors.push(args) });
+  try {
+    const ports = [{ name: 'SIMULATOR', description: 'Simulator', is_virtual: true }];
+    store.setState({
+      isConnected: false,
+      isConnecting: false,
+      selectedPort: 'SIMULATOR',
+      availablePorts: ports,
+    });
+    bridge.listPorts = async () => {
+      throw Error('Enumeration unavailable');
+    };
+    await store.getState().fetchPorts(true);
+    assert.equal(errors.length, 0);
+    assert.deepEqual(store.getState().availablePorts, ports);
+    await store.getState().fetchPorts();
+    assert.equal(errors.length, 1);
+    bridge.listPorts = async () => [
+      ...ports,
+      { name: 'COM10', description: 'USB', is_virtual: false },
+    ];
+    await store.getState().fetchPorts(true);
+    assert.equal(store.getState().availablePorts.length, 2);
+  } finally {
+    Object.assign(bridge, original);
+    store.setState(snapshot);
+    app.setState({ addToast });
+  }
+});
 test('all connected views render using the latest device model', () => {
   for (const [view, label] of [
     ['overview', 'SF-Motion Simulator'],

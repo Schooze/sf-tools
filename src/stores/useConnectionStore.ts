@@ -17,13 +17,14 @@ interface ConnectionStore {
   setSelectedPort: (port: string) => void;
   setBaudrate: (baud: number) => void;
   setNodeId: (node: number) => Promise<void>;
-  fetchPorts: () => Promise<void>;
+  fetchPorts: (silent?: boolean) => Promise<void>;
   connect: () => Promise<boolean>;
   disconnect: () => Promise<void>;
   connectionLost: (error: string) => void;
 }
 const toast = (t: 'success' | 'error' | 'warning' | 'info', title: string, m?: string) =>
   useAppStore.getState().addToast(t, title, m);
+let portScan: Promise<PortDetail[]> | null = null;
 export const useConnectionStore = create<ConnectionStore>((set, get) => ({
   isConnected: false,
   isConnecting: false,
@@ -72,11 +73,23 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
       get().connectionLost(String(e));
     }
   },
-  fetchPorts: async () => {
+  fetchPorts: async (silent = false) => {
+    const request = (portScan ??= SFBridge.listPorts());
     try {
-      set({ availablePorts: await SFBridge.listPorts() });
+      const availablePorts = await request;
+      set((state) => ({
+        availablePorts,
+        selectedPort:
+          state.isConnected ||
+          state.isConnecting ||
+          availablePorts.some((port) => port.name === state.selectedPort)
+            ? state.selectedPort
+            : (availablePorts[0]?.name ?? ''),
+      }));
     } catch (e) {
-      toast('error', 'Port scan failed', String(e));
+      if (!silent) toast('error', 'Port scan failed', String(e));
+    } finally {
+      if (portScan === request) portScan = null;
     }
   },
   connect: async () => {

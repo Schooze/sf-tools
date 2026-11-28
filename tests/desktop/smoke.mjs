@@ -118,6 +118,119 @@ try {
     () => evaluate('document.body?.innerText.includes("Connect SIMULATOR")'),
     'application UI',
   );
+  // Inject only enumeration results: never open a real or fixture COM port.
+  await evaluate(`(() => {
+    window.discoveryTest = { original: window.fetch, attached: true, scans: 0, connections: 0 };
+    window.fetch = async function(input, ...args) {
+      const test = window.discoveryTest;
+      const url = String(input);
+      if (url === window.__TAURI_INTERNALS__.convertFileSrc('connect_device', 'ipc')) test.connections++;
+      const response = await test.original.call(window, input, ...args);
+      if (url !== window.__TAURI_INTERNALS__.convertFileSrc('list_ports', 'ipc')) return response;
+      if (!response.ok || response.headers.get('Tauri-Response') !== 'ok') return response;
+      const result = await response.json();
+      test.scans++;
+      const ports = test.attached ? [...result, { name: 'COM_SF_TOOLS_UI_TEST', description: 'Enumeration fixture', is_virtual: false }] : result;
+      return new Response(JSON.stringify(ports), { status: response.status, headers: response.headers });
+    };
+  })()`);
+  await until(
+    () =>
+      evaluate(
+        `!!document.querySelector('select[aria-label="Serial port"] option[value="COM_SF_TOOLS_UI_TEST"]')`,
+      ),
+    'port attached after startup appears without manual refresh',
+  );
+  await evaluate(`(() => {
+    const select = document.querySelector('select[aria-label="Serial port"]');
+    select.value = 'COM_SF_TOOLS_UI_TEST';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await pause(1700);
+  if (
+    !(await evaluate(
+      `document.querySelector('select[aria-label="Serial port"]').value === 'COM_SF_TOOLS_UI_TEST'`,
+    ))
+  )
+    throw Error('Background refresh changed an available selection');
+  await evaluate('window.discoveryTest.attached = false');
+  await until(
+    () =>
+      evaluate(
+        `!document.querySelector('select[aria-label="Serial port"] option[value="COM_SF_TOOLS_UI_TEST"]') && document.querySelector('select[aria-label="Serial port"]').value === 'SIMULATOR'`,
+      ),
+    'removed port disappears and selection falls back',
+  );
+  if (await evaluate('window.discoveryTest.connections !== 0'))
+    throw Error('Port discovery unexpectedly connected a device');
+  await evaluate('window.fetch = window.discoveryTest.original; delete window.discoveryTest');
+
+  const compactLayouts = [];
+  for (const width of [1320, 1100, 980, 784]) {
+    await command('Emulation.setDeviceMetricsOverride', {
+      width,
+      height: 840,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    const layout = await evaluate(`(() => {
+      const header = document.querySelector('header');
+      const bounds = (element) => {
+        const r = element.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width };
+      };
+      return {
+        viewport: innerWidth,
+        controls: ['Minimize', 'Maximize', 'Close'].map(name => bounds(header.querySelector('button[title="' + name + '"]'))),
+        search: bounds(header.querySelector('button[aria-label="Search parameters, actions, commands"]')),
+        header: bounds(header),
+      };
+    })()`);
+    if (
+      layout.controls.some(
+        (b) =>
+          b.left < 0 ||
+          b.right > width ||
+          b.width < 28 ||
+          b.top < layout.header.top ||
+          b.bottom > layout.header.bottom,
+      ) ||
+      layout.search.right > layout.controls[0].left
+    )
+      throw Error('Title bar clips or overlaps at width ' + width + ': ' + JSON.stringify(layout));
+    compactLayouts.push(layout);
+    if (width === 980) {
+      const image = await command('Page.captureScreenshot', { format: 'png' });
+      await writeFile(
+        path.join(reportDirectory, 'desktop-titlebar-980.png'),
+        Buffer.from(image.data, 'base64'),
+      );
+    }
+  }
+  await command('Emulation.clearDeviceMetricsOverride');
+  await clickButton('Terminal Console');
+  await clickButton('Run');
+  await until(
+    () => evaluate(`document.querySelector('pre')?.innerText.includes('CONFIGURATION')`),
+    'offline grouped terminal Help',
+  );
+  const offlineHelp = await evaluate("document.querySelector('pre').innerText");
+  for (const text of [
+    'INFORMATION\n',
+    'REGISTERS\n',
+    'MOTION\n',
+    'estop',
+    'Modes:',
+    'EXAMPLES\n',
+    'read actual_rpm',
+  ])
+    if (!offlineHelp.includes(text)) throw Error('Missing terminal Help content: ' + text);
+  const helpScreenshot = await command('Page.captureScreenshot', { format: 'png' });
+  await writeFile(
+    path.join(reportDirectory, 'desktop-terminal-help.png'),
+    Buffer.from(helpScreenshot.data, 'base64'),
+  );
+  await clickButton('Overview');
   await evaluate(
     '[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Connect SIMULATOR"))?.click()',
   );
@@ -129,6 +242,11 @@ try {
     'simulator connected through UI',
   );
   const overview = await evaluate('document.body.innerText');
+  const connectedHelp = await evaluate(
+    "window.__TAURI_INTERNALS__.invoke('execute_terminal', { command: 'help' })",
+  );
+  if (!offlineHelp.trimEnd().endsWith(connectedHelp.trimEnd()))
+    throw Error('Connected and offline Help differ');
   await evaluate(
     '[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Motion Control")?.click()',
   );
@@ -238,6 +356,10 @@ try {
     application_version: version,
     cases: [
       'single EXE starts native WebView UI',
+      'automatic port refresh detects injected attach/remove after startup without connecting',
+      'background scans preserve an available selection',
+      'window controls remain visible at 1320, 1100, 980, and 784 CSS pixels',
+      'grouped Help works offline and matches connected Help',
       'connect simulator through actual UI',
       'Motion Control page renders',
       'cogging confirms recording and handles the 1023-sample firmware transfer through UI',
@@ -248,6 +370,7 @@ try {
       'Settings shows ' + version,
     ],
     fixture,
+    compactLayouts,
     overview: overview.includes('0.3.0') ? 'firmware 0.3.0 visible' : 'firmware text unavailable',
   };
   // Return the CDP response before closing its WebView transport.
@@ -261,6 +384,27 @@ try {
   );
   console.log(JSON.stringify(report, null, 2));
 } catch (error) {
+  if (socket?.readyState === WebSocket.OPEN) {
+    try {
+      console.error(
+        JSON.stringify(
+          await evaluate(`({
+        discovery: window.discoveryTest && { scans: window.discoveryTest.scans, attached: window.discoveryTest.attached, connections: window.discoveryTest.connections },
+        invokeWritable: Object.getOwnPropertyDescriptor(window.__TAURI_INTERNALS__, 'invoke')?.writable,
+        selects: [...document.querySelectorAll('select')].map(s => ({ label: s.getAttribute('aria-label'), value: s.value, options: [...s.options].map(o => o.value) })),
+        body: document.body.innerText.slice(0, 650),
+      })`),
+          null,
+          2,
+        ),
+      );
+      const failure = await command('Page.captureScreenshot', { format: 'png' });
+      await writeFile(
+        path.join(reportDirectory, 'desktop-failure.png'),
+        Buffer.from(failure.data, 'base64'),
+      );
+    } catch {}
+  }
   console.error(
     JSON.stringify({ exit_code: app.exitCode, startup_logs: startupLogs, fixture }, null, 2),
   );
