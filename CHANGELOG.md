@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2 - 2026-11-28
+
+- Add an integrated direct-USB cogging panel with 1,024-sample acquisition, scaled current-versus-angle graph, and CSV export.
+- Add manual Torque-zero testing with verified compensation OFF/ON, explicit end-test, and whole-device flash save.
+- Disable output after recording, retain tables across page navigation within a session, and clear them on disconnect or node changes.
+- Block reuse after unconfirmed recording; report invalid samples and telemetry restoration failures. Add simulator, frontend, backend fault, and native UI coverage.
+- Clarify installer upgrade options while retaining the previous per-user installation identity and location; prevent in-place downgrades.
+
 ## 0.2.1 — 2026-11-27
 
 - Package the Windows core and WebView2 loader inside one portable EXE.

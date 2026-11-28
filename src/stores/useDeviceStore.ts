@@ -3,6 +3,7 @@ import type { Diagnostics } from '../types';
 import { SFBridge } from '../lib/tauri-bridge';
 import { useConnectionStore } from './useConnectionStore';
 import { useAppStore } from './useAppStore';
+import { useCoggingStore } from './useCoggingStore';
 export const useDeviceStore = create<{
   diagnostics: Diagnostics | null;
   refresh: () => Promise<void>;
@@ -12,6 +13,7 @@ export const useDeviceStore = create<{
     try {
       const d = await SFBridge.getDiagnostics();
       set({ diagnostics: d });
+      if (useConnectionStore.getState().isConnected) useCoggingStore.getState().syncDiagnostics(d);
       if (useConnectionStore.getState().isConnected && !d.connected)
         useConnectionStore.getState().connectionLost(d.error ?? 'Transport closed');
     } catch (e) {

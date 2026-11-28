@@ -1,7 +1,7 @@
 {
   "name": "sf-tools",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,6 +13,7 @@
     "build:windows": "node scripts/build-windows.mjs",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
     "test:portable": "node scripts/test-portable.mjs",
+    "test:installer": "node scripts/test-installer-upgrade.mjs",
     "format": "prettier --write . && cargo fmt --manifest-path src-tauri/Cargo.toml && rustfmt --edition 2021 packaging/windows/launcher.rs",
     "format:check": "prettier --check . && cargo fmt --manifest-path src-tauri/Cargo.toml -- --check && rustfmt --edition 2021 --check packaging/windows/launcher.rs",
     "check": "npm run format:check && npm test && npm run build && npm run test:rust",

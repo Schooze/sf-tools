@@ -4,6 +4,7 @@ import { SFBridge } from '../lib/tauri-bridge';
 import { useAppStore } from './useAppStore';
 import { useConfigStore } from './useConfigStore';
 import { useTelemetryStore } from './useTelemetryStore';
+import { useCoggingStore } from './useCoggingStore';
 interface ConnectionStore {
   isConnected: boolean;
   isConnecting: boolean;
@@ -61,6 +62,7 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
     await useTelemetryStore.getState().stopStreaming();
     useTelemetryStore.getState().clearHistory();
     useConfigStore.getState().reset();
+    useCoggingStore.getState().reset();
     try {
       const result = await SFBridge.selectNode(node);
       set({ nodeId: node, deviceInfo: result.info, isConnecting: false });
@@ -80,6 +82,7 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
   connect: async () => {
     const { selectedPort, baudrate, nodeId } = get();
     set({ isConnecting: true });
+    useCoggingStore.getState().reset();
     try {
       const info = await SFBridge.connectDevice(selectedPort, baudrate, nodeId);
       useConfigStore.getState().loadConfig(await SFBridge.readConfig());
@@ -107,12 +110,15 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
     }
     await useTelemetryStore.getState().stopStreaming();
     try {
+      if (useCoggingStore.getState().testActive) await SFBridge.setCoggingTest(false);
       await SFBridge.disconnectDevice();
     } catch (e) {
       toast('error', 'Disconnect error', String(e));
+      return;
     }
     set({ isConnected: false, deviceInfo: null, isConnecting: false });
     useConfigStore.getState().reset();
+    useCoggingStore.getState().reset();
     useTelemetryStore.getState().clearHistory();
   },
   connectionLost: (error) => {
@@ -120,6 +126,7 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
     void useTelemetryStore.getState().stopStreaming(false);
     useTelemetryStore.getState().clearHistory();
     useConfigStore.getState().reset();
+    useCoggingStore.getState().reset();
     toast('error', 'Connection unavailable', error);
   },
 }));

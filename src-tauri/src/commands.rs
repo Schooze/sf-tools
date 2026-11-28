@@ -77,16 +77,29 @@ pub async fn connect_device(
 }
 #[tauri::command]
 pub async fn disconnect_device(state: State<'_, AppState>) -> Result<bool, String> {
-    let s = state.session.lock().take();
+    let s = state.session.lock().clone();
+    let target = s.clone();
     blocking(move || {
         if let Some(s) = s {
+            if s.cogging_test_active.load(Ordering::SeqCst) {
+                crate::cogging::set_test(&s, false, s.token())?;
+            }
             s.generation.fetch_add(1, Ordering::SeqCst);
             let _ = s.clear_remote_streams(s.token());
             s.close();
         }
         Ok(true)
     })
-    .await
+    .await?;
+    let mut current = state.session.lock();
+    if current
+        .as_ref()
+        .zip(target.as_ref())
+        .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
+    {
+        current.take();
+    }
+    Ok(true)
 }
 #[tauri::command]
 pub async fn select_node(
@@ -155,6 +168,7 @@ pub async fn restore_defaults(state: State<'_, AppState>) -> Result<ConnectionRe
         s.enabled.store(false, Ordering::SeqCst);
         s.write(104, &[0.], t)?;
         s.write(7, &[], t)?;
+        s.cogging_ready.store(false, Ordering::SeqCst);
         s.node.store(0, Ordering::SeqCst);
         s.clear_remote_streams(t)?;
         Ok(ConnectionResult {
@@ -329,6 +343,18 @@ pub async fn run_commissioning_action(
     blocking(move || {
         let _guard = s.lock_operation()?;
         run_commission(&s, &action, bandwidth, s.token())
+    })
+    .await
+}
+#[tauri::command]
+pub async fn set_cogging_test(
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<MotorConfig, String> {
+    let s = state.session()?;
+    blocking(move || {
+        let _guard = s.lock_operation()?;
+        crate::cogging::set_test(&s, enabled, s.token())
     })
     .await
 }

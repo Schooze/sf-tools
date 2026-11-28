@@ -40,6 +40,9 @@ export interface Packet {
   hex: string;
 }
 export interface Diagnostics {
+  cogging_restart_required: boolean;
+  cogging_test_active: boolean;
+  cogging_ready: boolean;
   motor_enabled_acknowledged: boolean;
   connected: boolean;
   error: string | null;

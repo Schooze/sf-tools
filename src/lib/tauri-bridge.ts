@@ -52,6 +52,7 @@ export const SFBridge = {
   getDiagnostics: () => call<Diagnostics>('get_diagnostics'),
   runCommissioningAction: (action: string, bandwidth = 500) =>
     call<CommissionResult>('run_commissioning_action', { action, bandwidth }),
+  setCoggingTest: (enabled: boolean) => call<MotorConfig>('set_cogging_test', { enabled }),
   uploadPvt: (points: PvtPoint[]) => call<PvtResult>('upload_pvt', { points }),
   runPvt: (run: boolean) => call<boolean>('run_pvt', { run }),
   moveTrajectory: (target: number, velocity: number, acceleration: number, jerk: number) =>

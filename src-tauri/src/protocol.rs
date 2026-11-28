@@ -235,6 +235,9 @@ pub struct Packet {
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Diagnostics {
+    pub cogging_restart_required: bool,
+    pub cogging_test_active: bool,
+    pub cogging_ready: bool,
     pub motor_enabled_acknowledged: bool,
     pub connected: bool,
     pub error: Option<String>,

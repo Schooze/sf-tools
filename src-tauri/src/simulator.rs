@@ -176,6 +176,10 @@ impl DeviceSimulator {
                             if n.pending.is_some() {
                                 status = -1;
                             } else {
+                                if f.address == 85 {
+                                    n.values.insert("anti_cogging_enable".into(), 0.);
+                                    n.mode(3.);
+                                }
                                 n.pending =
                                     Some((Instant::now() + Duration::from_millis(120), f.address));
                             }

@@ -2,9 +2,11 @@
 
 ## Install SF-Tools
 
-Run `SF-Tools-0.2.1-windows-x64-setup.exe` and follow the installer. It checks for WebView2 Runtime and downloads it if missing, so an initial runtime installation requires internet access.
+Run `SF-Tools-0.2.2-windows-x64-setup.exe` and follow the installer. It checks for WebView2 Runtime and downloads it if missing, so an initial runtime installation requires internet access.
 
-Alternatively, copy `SF-Tools-0.2.1-windows-x64.exe` anywhere, including the Desktop. The portable file prepares its embedded components in the current user's application-data cache. You do not need a DLL beside the EXE. The system WebView2 Runtime is still required.
+If a previous installer-based SF-Tools installation exists for the current Windows user, Setup displays **Existing installation detected**. Choose **Update existing installation to 0.2.2 (keep settings)** to reuse its location without uninstalling it, or choose to uninstall the previous version first. Cancel leaves the existing installation unchanged. Running the same version offers repair/reinstall; in-place downgrade is disabled. Portable copies are standalone files and are not registered installations, so Setup cannot discover arbitrary portable copies.
+
+Alternatively, copy `SF-Tools-0.2.2-windows-x64.exe` anywhere, including the Desktop. The portable file prepares its embedded components in the current user's application-data cache. You do not need a DLL beside the EXE. The system WebView2 Runtime is still required.
 
 Both distributions use the same application entry point. The portable build is separate from the private engine under `src-tauri/target/`, which is an intermediate build artifact.
 
@@ -36,6 +38,17 @@ Profile import does not apply values to hardware. Legacy profiles are migrated o
 In Motion Control, select a supported mode and use **Enable selected mode** explicitly. Connect does not enable the motor. Position uses degrees, speed uses RPM, and electrical angle uses radians.
 
 Commissioning requires **Enable output for commissioning** in the current session. Measurements wait for firmware completion events. A timeout leaves completion unconfirmed and stops the sequence.
+
+### Cogging compensation over direct USB
+
+1. Use firmware 0.3.0 and direct USB. Complete motor and encoder commissioning and tune the position loop first. Select and Apply **Sensored** FOC mode; Apply or revert other pending edits.
+2. In **Self Commissioning**, enable output for commissioning and confirm mechanical preparation in **Cogging compensation**. Recording rotates the motor and replaces its previous table; there is no Undo.
+3. Select **Record cogging**. Success requires the completion event and 1,024 finite LUT samples. Output is disabled afterward. The graph shows compensation current in amperes over one mechanical revolution; CSV includes index, angle in degrees, and current.
+4. Select **Start manual test**. SF-Tools prepares Torque mode with zero reference current before enabling output. Turn the shaft gently and compare **Compensation OFF** and **Compensation ON**. Zero reference current still allows the drive to generate compensation current.
+5. Select **End test**, then **Save to flash**. Saving persists the entire current device configuration, including the table and compensation selection, without applying unrelated local edits. A save ACK is not a post-restart persistence check.
+6. Restart the board, reconnect, and verify the compensation flag and physical behavior. The panel clears its captured graph on disconnect or node change; the firmware has no command to query validity or retrieve an arbitrary stored table for this workflow. A new manual test requires a new complete capture in the current session.
+
+Leaving the Commissioning page ends an active manual test; the session graph is retained while browsing other pages. E-STOP remains available during recording and testing. If recording times out or is interrupted before completion is confirmed, restart the board before reconnecting: firmware has no commissioning-abort command, and reconnecting alone does not prove the routine stopped. Incomplete or invalid captures cannot unlock the manual test or panel Save action. Telemetry restoration failures are reported explicitly.
 
 PVT CSV files use the header `position_deg,velocity_deg_s`. Upload appends points to the firmware buffer. Run and Stop are separate operations. **Stop does not clear the buffer.**
 

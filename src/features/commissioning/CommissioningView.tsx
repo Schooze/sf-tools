@@ -3,14 +3,14 @@ import { SFBridge } from '../../lib/tauri-bridge';
 import { useConnectionStore } from '../../stores/useConnectionStore';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { runDeviceAction, useDeviceStore } from '../../stores/useDeviceStore';
-import { download } from '../../lib/config-model';
+import { CoggingPanel } from './CoggingPanel';
+import { useCoggingStore } from '../../stores/useCoggingStore';
 import { Page, Card, NumberField, primary, button } from '../../components/common/DeviceUI';
 export const CommissioningView: React.FC = () => {
   const { isConnected, busy } = useConnectionStore();
   const [bandwidth, setBandwidth] = useState(500);
   const [running, setRunning] = useState('');
   const [completed, setCompleted] = useState<string[]>([]);
-  const [lut, setLut] = useState<number[]>([]);
   const steps = [
     ['calc_pole_pairs', 'Estimate pole pairs and phase direction'],
     ['measure_rs', 'Measure resistance Rs'],
@@ -18,7 +18,6 @@ export const CommissioningView: React.FC = () => {
     ['measure_lq', 'Measure inductance Lq'],
     ['calibrate_encoder', 'Calibrate absolute encoder'],
     ['auto_bandwidth', 'Compute and write current PI gains'],
-    ['measure_cogging', 'Measure cogging torque LUT'],
   ];
   const run = async (action: string) => {
     setRunning(action);
@@ -30,13 +29,19 @@ export const CommissioningView: React.FC = () => {
     if (result) {
       useConfigStore.getState().mergeFromDevice(result.config);
       setCompleted((s) => [...s, action]);
-      if (result.cogging_lut.length) setLut(result.cogging_lut);
     }
     setRunning('');
   };
   const enabled = useDeviceStore((s) => s.diagnostics?.motor_enabled_acknowledged ?? false);
+  const cogging = useCoggingStore();
   const disabled =
-    !isConnected || busy || !Number.isFinite(bandwidth) || bandwidth <= 0 || bandwidth > 2000;
+    !isConnected ||
+    busy ||
+    cogging.testActive ||
+    cogging.restartRequired ||
+    !Number.isFinite(bandwidth) ||
+    bandwidth <= 0 ||
+    bandwidth > 2000;
   return (
     <Page
       title="Self Commissioning"
@@ -60,7 +65,7 @@ export const CommissioningView: React.FC = () => {
         <div className="flex items-center gap-3">
           <button
             className={primary}
-            disabled={!isConnected || busy}
+            disabled={!isConnected || busy || cogging.testActive || cogging.restartRequired}
             onClick={() =>
               void runDeviceAction(
                 'Enable for commissioning',
@@ -90,6 +95,7 @@ export const CommissioningView: React.FC = () => {
           commissioning-abort register; an interrupted routine may remain active internally.
         </p>
       </Card>
+      <CoggingPanel />
       <Card title="Individual operations">
         <div className="space-y-3">
           {steps.map(([action, label]) => (
@@ -112,38 +118,6 @@ export const CommissioningView: React.FC = () => {
           ))}
         </div>
       </Card>
-      {lut.length > 0 && (
-        <Card title={'Cogging LUT · ' + lut.length + '/1024 samples'}>
-          <p className="text-sf-muted">
-            Finite capture from register 92. Normal streaming is restored after acquisition.
-          </p>
-          <button
-            className={button}
-            onClick={() =>
-              download(
-                'sf-cogging.csv',
-                ['index,current_A', ...lut.map((v, i) => i + ',' + v)].join('\n'),
-                'text/csv',
-              )
-            }
-          >
-            Export LUT CSV
-          </button>
-          <svg
-            viewBox="0 0 1024 120"
-            className="w-full h-32 bg-background rounded-lg"
-            role="img"
-            aria-label="Cogging current LUT"
-          >
-            <polyline
-              fill="none"
-              stroke="#38bdf8"
-              strokeWidth="2"
-              points={lut.map((v, i) => i + ',' + (60 - v * 400)).join(' ')}
-            />
-          </svg>
-        </Card>
-      )}
       <Card title="Persistence">
         <p className="text-sf-muted">
           Completed measurements update device values. Use Motor Configuration → Save to flash to

@@ -6,11 +6,56 @@ import { useConfigStore } from '../../src/stores/useConfigStore';
 import { useConnectionStore } from '../../src/stores/useConnectionStore';
 import { DEFAULT_MOTOR_CONFIG } from '../../src/lib/config-model';
 import type { AppView } from '../../src/types';
-export function renderView(view: AppView, connected = true) {
-  useConfigStore.getState().loadConfig({ ...DEFAULT_MOTOR_CONFIG });
+import type { Diagnostics, MotorConfig } from '../../src/types';
+import { useDeviceStore } from '../../src/stores/useDeviceStore';
+import { useCoggingStore, type CoggingStore } from '../../src/stores/useCoggingStore';
+import { SFBridge } from '../../src/lib/tauri-bridge';
+import * as coggingModel from '../../src/lib/cogging-model';
+export const coggingHarness = {
+  useCoggingStore,
+  useConfigStore,
+  useConnectionStore,
+  useAppStore,
+  SFBridge,
+  coggingModel,
+};
+export function renderView(
+  view: AppView,
+  connected = true,
+  options: {
+    config?: Partial<MotorConfig>;
+    cogging?: Partial<CoggingStore>;
+    diagnostics?: Partial<Diagnostics>;
+    busy?: boolean;
+  } = {},
+) {
+  useConfigStore
+    .getState()
+    .loadConfig({ ...DEFAULT_MOTOR_CONFIG, ...options.config } as MotorConfig);
+  useCoggingStore.getState().reset();
+  useCoggingStore.setState(options.cogging ?? {});
+  useDeviceStore.setState({
+    diagnostics: {
+      connected,
+      busy: false,
+      error: null,
+      motor_enabled_acknowledged: false,
+      packets_rx: 0,
+      packets_tx: 0,
+      malformed: 0,
+      timeouts: 0,
+      events: [],
+      packets: [],
+      cogging_restart_required: false,
+      cogging_test_active: false,
+      cogging_ready: false,
+      ...options.diagnostics,
+    },
+  });
   useAppStore.setState({ currentView: view });
   useConnectionStore.setState({
     isConnected: connected,
+    busy: options.busy ?? false,
     deviceInfo: connected
       ? {
           name: 'SF-Motion Simulator',

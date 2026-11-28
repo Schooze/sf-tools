@@ -1,7 +1,8 @@
 use crate::protocol::*;
 use crate::transport::Session;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::time::Duration;
 pub fn validate(address: u8, v: &[f64]) -> Result<(), String> {
     let r = register(address)?;
     r.encode(v)?;
@@ -109,6 +110,12 @@ pub fn run_commission(
     bandwidth: f64,
     t: u64,
 ) -> Result<CommissionResult, String> {
+    if action == "measure_cogging" {
+        return crate::cogging::record(s, t);
+    }
+    if s.cogging_test_active.load(Ordering::SeqCst) {
+        return Err("End the manual cogging test before commissioning".into());
+    }
     if action != "auto_bandwidth" && !s.enabled.load(Ordering::SeqCst) {
         return Err("Enable motor output explicitly before commissioning".into());
     }
@@ -126,7 +133,6 @@ pub fn run_commission(
         ],
         _ => vec![action],
     };
-    let mut lut = vec![];
     for action in actions {
         s.check(t)?;
         if action == "auto_bandwidth" {
@@ -155,67 +161,31 @@ pub fn run_commission(
             "measure_lq" => (11, 10),
             "calibrate_encoder" => (12, 180),
             "calc_pole_pairs" => (84, 60),
-            "measure_cogging" => (85, 300),
             _ => return Err("Unknown commissioning action".into()),
         };
-        let old = s.subscriptions.lock().clone();
-        if address == 85 {
-            s.set_streams(vec![], t)?;
-            s.cogging.store(true, Ordering::SeqCst);
-            s.observed
-                .lock()
-                .cogging
-                .remove(&s.node.load(Ordering::SeqCst));
-        }
-        let result = (|| {
-            let after = s.observed.lock().event_sequence;
-            s.write(address, &[], t)?;
-            s.wait_event(1, after, timeout, t)?;
-            if address == 85 {
-                let end = Instant::now() + Duration::from_secs(10);
-                loop {
-                    s.check(t)?;
-                    lut = s
-                        .observed
-                        .lock()
-                        .cogging
-                        .get(&s.node.load(Ordering::SeqCst))
-                        .cloned()
-                        .unwrap_or_default();
-                    if lut.len() == 1024 {
-                        break;
-                    }
-                    if Instant::now() > end {
-                        return Err(format!(
-                            "Cogging capture incomplete: {}/1024 samples",
-                            lut.len()
-                        ));
-                    }
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-            }
-            Ok(())
-        })();
-        if address == 85 {
-            s.cogging.store(false, Ordering::SeqCst);
-            if s.check(t).is_ok() {
-                s.clear_remote_streams(t)?;
-                s.set_streams(old, t)?;
-            }
-        }
-        result?;
+        let after = s.observed.lock().event_sequence;
+        s.write(address, &[], t)?;
+        s.wait_event(1, after, timeout, t)?;
     }
     Ok(CommissionResult {
         config: s.read_config(t)?,
-        cogging_lut: lut,
+        cogging_lut: vec![],
     })
 }
 pub fn change_node(s: &Session, node: u8, t: u64) -> Result<(DeviceInfo, MotorConfig), String> {
+    if s.cogging_restart_required.load(Ordering::SeqCst) {
+        return Err("Restart the board and reconnect before changing nodes".into());
+    }
+    if s.cogging_test_active.load(Ordering::SeqCst) {
+        crate::cogging::set_test(s, false, t)?;
+    }
     let result = (|| {
         s.set_streams(vec![], t)?;
         s.observed.lock().samples.clear();
         s.node.store(node, Ordering::SeqCst);
         s.enabled.store(false, Ordering::SeqCst);
+        s.cogging_ready.store(false, Ordering::SeqCst);
+        s.cogging_restart_required.store(false, Ordering::SeqCst);
         let info = s.info(t)?;
         s.clear_remote_streams(t)?;
         Ok((info, s.read_config(t)?))

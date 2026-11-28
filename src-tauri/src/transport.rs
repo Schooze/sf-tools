@@ -67,6 +67,7 @@ pub struct Observed {
     pub event_sequence: u64,
     pub responses: VecDeque<Frame>,
     pub cogging: HashMap<u8, Vec<f64>>,
+    pub cogging_errors: HashMap<u8, String>,
 }
 impl Observed {
     fn packet(&mut self, direction: &str, bytes: &[u8]) {
@@ -111,6 +112,11 @@ impl Observed {
                                 s.timestamp_ms = now;
                                 s.values.insert(r.name.clone(), *v);
                                 s.updated_ms.insert(r.name.clone(), now);
+                            }
+                        } else {
+                            self.diagnostics.malformed += 1;
+                            if f.address == 92 {
+                                self.cogging_errors.insert(f.node, "Cogging capture contains malformed or non-finite current values".into());
                             }
                         }
                     } else {
@@ -166,6 +172,9 @@ pub struct Session {
     pub simulator: bool,
     pub subscriptions: Mutex<Vec<u8>>,
     pub cogging: AtomicBool,
+    pub cogging_ready: AtomicBool,
+    pub cogging_restart_required: AtomicBool,
+    pub cogging_test_active: AtomicBool,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 pub struct BusyGuard<'a>(&'a AtomicBool);
@@ -219,6 +228,9 @@ impl Session {
             simulator,
             subscriptions: Mutex::new(vec![]),
             cogging: AtomicBool::new(false),
+            cogging_ready: AtomicBool::new(false),
+            cogging_restart_required: AtomicBool::new(false),
+            cogging_test_active: AtomicBool::new(false),
             thread: Mutex::new(Some(thread)),
         })
     }
@@ -285,11 +297,32 @@ impl Session {
         r.decode(&self.rpc(READ, address, vec![], token, false)?)
     }
     pub fn write(&self, address: u8, values: &[f64], token: u64) -> Result<(), String> {
+        if self.cogging_restart_required.load(Ordering::SeqCst)
+            && !self.cogging.load(Ordering::SeqCst)
+            && address != 6
+            && !([102, 104].contains(&address) && values == [0.])
+        {
+            return Err("Cogging completion is unconfirmed. Restart the board and reconnect before writing or commissioning again.".into());
+        }
+        if self.cogging_test_active.load(Ordering::SeqCst)
+            && address != 91
+            && !([102, 104].contains(&address) && values == [0.])
+        {
+            return Err(
+                "End the manual cogging test before changing motor settings or saving".into(),
+            );
+        }
         let r = register(address)?;
         if !r.write {
             return Err(format!("{} is not writable", r.name));
         }
         self.rpc(WRITE, address, r.encode(values)?, token, false)?;
+        if address == 102 && values == [0.] {
+            self.cogging_test_active.store(false, Ordering::SeqCst);
+        }
+        if [7, 12, 15, 84, 85, 86, 87, 88, 89, 90].contains(&address) {
+            self.cogging_ready.store(false, Ordering::SeqCst);
+        }
         Ok(())
     }
     pub fn emergency_stop(&self) -> Result<(), String> {
@@ -297,6 +330,7 @@ impl Session {
         // The disable request bypasses queued normal requests, including a pending commissioning wait.
         self.rpc(WRITE, 102, vec![0], token, true)?;
         self.enabled.store(false, Ordering::SeqCst);
+        self.cogging_test_active.store(false, Ordering::SeqCst);
         self.rpc(WRITE, 104, vec![0], token, true)?;
         Ok(())
     }
@@ -437,6 +471,10 @@ impl Session {
         let mut d = self.observed.lock().diagnostics.clone();
         d.motor_enabled_acknowledged = self.enabled.load(Ordering::SeqCst);
         d.busy = self.busy.load(Ordering::SeqCst);
+        d.cogging_ready = self.cogging_ready.load(Ordering::SeqCst);
+        d.cogging_restart_required = self.cogging_restart_required.load(Ordering::SeqCst)
+            && !self.cogging.load(Ordering::SeqCst);
+        d.cogging_test_active = self.cogging_test_active.load(Ordering::SeqCst);
         d
     }
     pub fn close(&self) {

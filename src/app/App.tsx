@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useConnectionStore } from '../stores/useConnectionStore';
 import { useDeviceStore } from '../stores/useDeviceStore';
+import { useCoggingStore } from '../stores/useCoggingStore';
 import { MotionView } from '../features/motion/MotionView';
 import { installExternalLinks } from '../lib/external-links';
 import { Titlebar } from '../components/titlebar/Titlebar';
@@ -22,8 +23,19 @@ import { SettingsView } from '../features/settings/SettingsView';
 export const App: React.FC = () => {
   const { currentView } = useAppStore();
   const isConnected = useConnectionStore((s) => s.isConnected);
+  const busy = useConnectionStore((s) => s.busy);
+  const testActive = useCoggingStore((s) => s.testActive);
+  const autoEndAttempted = useRef(false);
   const lastEvent = useRef(0);
   useEffect(installExternalLinks, []);
+  useEffect(() => {
+    if (currentView === 'commissioning' || !testActive) {
+      autoEndAttempted.current = false;
+    } else if (!busy && !autoEndAttempted.current) {
+      autoEndAttempted.current = true;
+      void useCoggingStore.getState().endTest();
+    }
+  }, [currentView, busy, testActive]);
   useEffect(() => {
     if (!isConnected) {
       lastEvent.current = 0;

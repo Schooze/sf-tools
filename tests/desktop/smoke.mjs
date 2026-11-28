@@ -20,7 +20,7 @@ await new Promise((resolve) => server.close(resolve));
 const app = spawn(executable, [], {
   cwd: fixture,
   windowsHide: true,
-  stdio: 'ignore',
+  stdio: ['ignore', 'pipe', 'pipe'],
   env: {
     ...process.env,
     SF_TOOLS_RUNTIME_DIR: path.join(fixture, 'runtime'),
@@ -28,6 +28,13 @@ const app = spawn(executable, [], {
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
       '--remote-debugging-port=' + port + ' --remote-debugging-address=127.0.0.1',
   },
+});
+let startupLogs = '';
+app.stdout.on('data', (data) => {
+  startupLogs += data;
+});
+app.stderr.on('data', (data) => {
+  startupLogs += data;
 });
 let socket;
 let id = 0;
@@ -67,6 +74,17 @@ async function evaluate(expression) {
   });
   if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails));
   return result.result?.value;
+}
+async function clickButton(label) {
+  await until(
+    () =>
+      evaluate(`(() => {
+    const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)});
+    if (!b || b.disabled) return false;
+    b.click(); return true;
+  })()`),
+    'enabled button: ' + label,
+  );
 }
 try {
   const target = await until(async () => {
@@ -118,6 +136,91 @@ try {
     path.join(validationOutput, 'desktop-smoke.png'),
     Buffer.from(screenshot.data, 'base64'),
   );
+  await clickButton('Self Commissioning');
+  await until(
+    () => evaluate('document.body.innerText.includes("Cogging compensation")'),
+    'cogging panel',
+  );
+  await clickButton('Enable output for commissioning');
+  await until(
+    () => evaluate('document.body.innerText.includes("Enable was acknowledged")'),
+    'explicit output enable',
+  );
+  await evaluate('document.querySelector("input[type=checkbox]").click()');
+  await clickButton('Record cogging');
+  await until(
+    () => evaluate('document.body.innerText.includes("1024 / 1024 samples received")'),
+    'complete LUT acquisition',
+  );
+  await clickButton('Start manual test');
+  await until(
+    () => evaluate('document.body.innerText.includes("Active · Torque · zero reference current")'),
+    'manual test active',
+  );
+  await clickButton('Compensation ON');
+  await until(
+    () => evaluate('document.body.innerText.includes("Compensation readback: ON")'),
+    'compensation ON readback',
+  );
+  await clickButton('Compensation OFF');
+  await until(
+    () => evaluate('document.body.innerText.includes("Compensation readback: OFF")'),
+    'compensation OFF readback',
+  );
+  await clickButton('Compensation ON');
+  await until(
+    () => evaluate('document.body.innerText.includes("Compensation readback: ON")'),
+    'compensation ON for save',
+  );
+  await clickButton('End test');
+  await clickButton('Save to flash');
+  await until(
+    () => evaluate('document.body.innerText.includes("Flash save acknowledged")'),
+    'flash ACK',
+  );
+  // The LUT survives navigation in the same session. Leaving an active test
+  // disables output before other pages can perform motion/settings writes.
+  await clickButton('Start manual test');
+  await until(
+    () => evaluate('document.body.innerText.includes("Active · Torque · zero reference current")'),
+    'second manual test active',
+  );
+  await clickButton('Motion Control');
+  await until(
+    () =>
+      evaluate(
+        `window.__TAURI_INTERNALS__.invoke('get_diagnostics').then(d => !document.body.innerText.includes('Device operation in progress') && !d.busy && !d.cogging_test_active && !d.motor_enabled_acknowledged)`,
+      ),
+    'navigation ends test',
+  );
+  await clickButton('Self Commissioning');
+  await until(
+    () => evaluate('document.body.innerText.includes("1024 / 1024 samples received")'),
+    'LUT retained on navigation',
+  );
+  // Also exercise leaving and returning while the start command is in flight.
+  await clickButton('Start manual test');
+  await clickButton('Motion Control');
+  await clickButton('Self Commissioning');
+  await until(
+    () =>
+      evaluate(
+        `window.__TAURI_INTERNALS__.invoke('get_diagnostics').then(d => !document.body.innerText.includes('Device operation in progress') && !d.busy && !d.cogging_test_active && !d.motor_enabled_acknowledged)`,
+      ),
+    'navigation during test startup disables output',
+  );
+  await evaluate(
+    '[...document.querySelectorAll("h2")].find(h => h.textContent === "Cogging compensation").parentElement.scrollIntoView({block:"start"})',
+  );
+  await until(
+    () => evaluate('!document.querySelector(".fixed.pointer-events-none")'),
+    'transient notifications clear',
+  );
+  const coggingScreenshot = await command('Page.captureScreenshot', { format: 'png' });
+  await writeFile(
+    path.join(validationOutput, 'desktop-cogging.png'),
+    Buffer.from(coggingScreenshot.data, 'base64'),
+  );
   await evaluate(
     '[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Settings")?.click()',
   );
@@ -132,6 +235,11 @@ try {
       'single EXE starts native WebView UI',
       'connect simulator through actual UI',
       'Motion Control page renders',
+      'cogging records 1024 samples through UI',
+      'manual Torque-zero test and verified OFF/ON',
+      'end test and save configuration through UI',
+      'navigation disables manual test and retains session LUT',
+      'leaving and returning during test startup disables output',
       'Settings shows ' + version,
     ],
     fixture,
@@ -147,6 +255,11 @@ try {
     JSON.stringify(report, null, 2) + '\n',
   );
   console.log(JSON.stringify(report, null, 2));
+} catch (error) {
+  console.error(
+    JSON.stringify({ exit_code: app.exitCode, startup_logs: startupLogs, fixture }, null, 2),
+  );
+  throw error;
 } finally {
   if (socket?.readyState === WebSocket.OPEN) socket.close();
   if (app.exitCode === null)

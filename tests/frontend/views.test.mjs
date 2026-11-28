@@ -29,7 +29,8 @@ const result = await build({
 const { writeFile, mkdir } = await import('node:fs/promises');
 await mkdir('artifacts/test-cache', { recursive: true });
 await writeFile('artifacts/test-cache/view-harness.mjs', result.outputFiles[0].text);
-const { renderView } = await import('../../artifacts/test-cache/view-harness.mjs');
+const { renderView, coggingHarness: h } =
+  await import('../../artifacts/test-cache/view-harness.mjs');
 test('all connected views render using the latest device model', () => {
   for (const [view, label] of [
     ['overview', 'SF-Motion Simulator'],
@@ -52,4 +53,210 @@ test('disconnected overview does not show invented motor readings', () => {
   assert.ok(html.includes('Connect SIMULATOR'));
   assert.ok(!html.includes('48.0'));
   assert.ok(!html.includes('Optimal Range'));
+});
+
+const lut = Array.from({ length: 1024 }, (_, i) => Math.sin(i / 40) * 0.08);
+const buttonDisabled = (html, label) => {
+  const button = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].find(
+    (m) => m[2] === label,
+  );
+  assert.ok(button, 'missing button ' + label);
+  return /\sdisabled(?:=|\s|$)/.test(button[1]);
+};
+test('cogging panel locks recording and testing until preparation and capture', () => {
+  const empty = renderView('commissioning');
+  assert.ok(empty.includes('Cogging compensation'));
+  assert.ok(buttonDisabled(empty, 'Record cogging'));
+  assert.ok(buttonDisabled(empty, 'Start manual test'));
+  const prepared = renderView('commissioning', true, {
+    cogging: { prepared: true },
+    diagnostics: { motor_enabled_acknowledged: true },
+  });
+  assert.ok(!buttonDisabled(prepared, 'Record cogging'));
+  const busy = renderView('commissioning', true, {
+    busy: true,
+    cogging: { prepared: true, phase: 'ready', lut },
+  });
+  assert.ok(buttonDisabled(busy, 'Start manual test'));
+  const wrongMode = renderView('commissioning', true, {
+    config: { foc_mode: 1 },
+    cogging: { prepared: true, phase: 'ready', lut },
+  });
+  assert.ok(buttonDisabled(wrongMode, 'Start manual test'));
+  assert.ok(wrongMode.includes('Select and apply Sensored'));
+});
+test('cogging plot scales current, exports position, and rejects partial or invalid data', () => {
+  const { coggingCsv, coggingPlot, validCoggingLut } = h.coggingModel;
+  assert.ok(validCoggingLut(lut));
+  assert.ok(!validCoggingLut(lut.slice(1)));
+  assert.throws(() => coggingCsv([...lut.slice(1), NaN]));
+  assert.equal(coggingCsv(lut).split('\n')[1], '0,0,0');
+  assert.equal(Number(coggingCsv(lut).split('\n')[1024].split(',')[1]), (1023 * 360) / 1024);
+  assert.ok(coggingPlot(lut.map((v) => v * 100)).extent > 8);
+  assert.ok(coggingPlot(Array(1024).fill(0)).points.includes('48,92'));
+});
+test('complete capture exposes graph and manual test; failed capture cannot unlock it', () => {
+  const ready = renderView('commissioning', true, {
+    cogging: { phase: 'ready', lut, pendingSave: true },
+  });
+  assert.ok(!buttonDisabled(ready, 'Start manual test'));
+  assert.ok(!buttonDisabled(ready, 'Save to flash'));
+  assert.ok(ready.includes('0 to 360 degrees'));
+  const failure = renderView('commissioning', true, {
+    cogging: { phase: 'failed', error: 'Capture incomplete', restartRequired: true },
+  });
+  assert.ok(failure.includes('role="alert"'));
+  assert.ok(buttonDisabled(failure, 'Start manual test'));
+  assert.ok(buttonDisabled(failure, 'Save to flash'));
+});
+
+test('cogging actions verify OFF/ON, preserve unrelated edits, and reset across sessions', async () => {
+  renderView('commissioning', true, { cogging: { prepared: true } });
+  const calls = [];
+  const { SFBridge: bridge, useCoggingStore: g, useConfigStore: config } = h;
+  const original = { ...bridge };
+  let current = { ...config.getState().deviceConfig, anti_cogging_enable: 0 };
+  bridge.getDiagnostics = async () => ({
+    connected: true,
+    cogging_restart_required: false,
+    cogging_test_active: g.getState().testActive,
+  });
+  bridge.runCommissioningAction = async () => ({ config: current, cogging_lut: lut });
+  bridge.setCoggingTest = async (enabled) => {
+    calls.push(['test', enabled]);
+    return current;
+  };
+  bridge.writeRegister = async (address, values) => {
+    calls.push(['write', address, values]);
+    current = { ...current, anti_cogging_enable: values[0] };
+    return true;
+  };
+  bridge.readConfig = async () => current;
+  bridge.saveConfig = async () => {
+    calls.push(['save']);
+    return current;
+  };
+  try {
+    await g.getState().record();
+    assert.equal(g.getState().phase, 'ready');
+    await g.getState().startTest();
+    await g.getState().setCompensation(true);
+    assert.equal(config.getState().deviceConfig.anti_cogging_enable, 1);
+    assert.equal(g.getState().pendingSave, true);
+    await g.getState().endTest();
+    config.getState().updateParameter('kv', 123);
+    await g.getState().save();
+    assert.ok(!calls.some((c) => c[0] === 'save'));
+    assert.equal(config.getState().localConfig.kv, 123);
+    config.getState().discardChanges();
+    await g.getState().save();
+    assert.ok(calls.some((c) => c[0] === 'save'));
+    assert.equal(g.getState().pendingSave, false);
+    h.useAppStore.getState().setCurrentView('overview');
+    assert.equal(g.getState().lut.length, 1024);
+    h.useConnectionStore.getState().connectionLost('unplugged');
+    assert.equal(g.getState().lut.length, 0);
+    assert.equal(g.getState().testActive, false);
+  } finally {
+    Object.assign(bridge, original);
+  }
+});
+
+test('capture failure and readback errors never report a successful test or toggle', async () => {
+  renderView('commissioning', true, { cogging: { prepared: true } });
+  const { SFBridge: bridge, useCoggingStore: g, useConfigStore: config } = h;
+  const original = { ...bridge };
+  bridge.getDiagnostics = async () => ({
+    connected: true,
+    cogging_restart_required: false,
+    cogging_test_active: g.getState().testActive,
+  });
+  try {
+    bridge.runCommissioningAction = async () => ({
+      config: config.getState().deviceConfig,
+      cogging_lut: lut.slice(1),
+    });
+    await g.getState().record();
+    assert.equal(g.getState().phase, 'failed');
+    assert.equal(g.getState().lut.length, 0);
+    g.setState({ phase: 'testing', lut, testActive: true });
+    bridge.writeRegister = async () => {
+      throw Error('ACK received, but readback did not match');
+    };
+    await g.getState().setCompensation(true);
+    assert.equal(config.getState().deviceConfig.anti_cogging_enable, 0);
+    assert.match(g.getState().error, /readback/);
+  } finally {
+    Object.assign(bridge, original);
+  }
+});
+
+test('late acquisition results cannot repopulate a disconnected session', async () => {
+  renderView('commissioning', true, { cogging: { prepared: true } });
+  const { SFBridge: bridge, useCoggingStore: g } = h;
+  const original = { ...bridge };
+  const config = { ...h.useConfigStore.getState().deviceConfig };
+  let complete;
+  bridge.runCommissioningAction = () =>
+    new Promise((resolve) => {
+      complete = resolve;
+    });
+  bridge.getDiagnostics = async () => ({ connected: false });
+  try {
+    const task = g.getState().record();
+    h.useConnectionStore.getState().connectionLost('unplugged');
+    complete({ config, cogging_lut: lut });
+    await task;
+    assert.equal(g.getState().lut.length, 0);
+    assert.equal(g.getState().phase, 'idle');
+    assert.equal(h.useConfigStore.getState().loaded, false);
+  } finally {
+    Object.assign(bridge, original);
+  }
+});
+
+test('changed motor or encoder calibration invalidates the captured session table', () => {
+  renderView('commissioning', true, { cogging: { phase: 'ready', lut } });
+  h.useCoggingStore.getState().syncDiagnostics({
+    cogging_ready: false,
+    cogging_test_active: false,
+    cogging_restart_required: false,
+  });
+  assert.equal(h.useCoggingStore.getState().lut.length, 0);
+  assert.match(h.useCoggingStore.getState().error, /Record again/);
+});
+
+test('leaving and returning during test startup still ends the test', async () => {
+  renderView('commissioning', true, { cogging: { phase: 'ready', lut } });
+  const { SFBridge: bridge, useCoggingStore: g } = h;
+  const original = { ...bridge };
+  const config = { ...h.useConfigStore.getState().deviceConfig };
+  const calls = [];
+  let started;
+  bridge.setCoggingTest = (enabled) => {
+    calls.push(enabled);
+    return enabled
+      ? new Promise((resolve) => {
+          started = resolve;
+        })
+      : Promise.resolve(config);
+  };
+  bridge.getDiagnostics = async () => ({
+    connected: true,
+    cogging_test_active: false,
+    cogging_ready: true,
+    cogging_restart_required: false,
+  });
+  try {
+    const task = g.getState().startTest();
+    h.useAppStore.getState().setCurrentView('motion');
+    h.useAppStore.getState().setCurrentView('commissioning');
+    started(config);
+    await task;
+    assert.deepEqual(calls, [true, false]);
+    assert.equal(g.getState().testActive, false);
+    assert.equal(g.getState().phase, 'ready');
+  } finally {
+    Object.assign(bridge, original);
+  }
 });

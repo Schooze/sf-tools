@@ -18,18 +18,36 @@ The Windows packaging pipeline uses the GNU resource archive and requires the GN
 
 ## Output
 
-For application version 0.2.1:
+For application version 0.2.2:
 
 | Path under `artifacts/windows/`        | Purpose                                        |
 | -------------------------------------- | ---------------------------------------------- |
-| `SF-Tools-0.2.1-windows-x64.exe`       | Single-file portable application               |
-| `SF-Tools-0.2.1-windows-x64-setup.exe` | NSIS installer                                 |
+| `SF-Tools-0.2.2-windows-x64.exe`       | Single-file portable application               |
+| `SF-Tools-0.2.2-windows-x64-setup.exe` | NSIS installer                                 |
 | `SHA256SUMS.txt`                       | Checksums for both distributable files         |
 | `validation/packaging.json`            | Version and embedded payload identity          |
 | `validation/validation.json`           | Production executable simulator self-test      |
 | `validation/portable-validation.json`  | Cold cache, moved EXE, and cache repair checks |
 | `validation/desktop-validation.json`   | Native WebView simulator UI smoke test         |
 | `validation/desktop-smoke.png`         | Smoke-test screenshot                          |
+
+## Installer upgrade validation
+
+The installer retains the `SF-Tools` product name, `com.sftools.desktop` identifier, `sftools` publisher, and current-user install mode used in 0.2.1. Tauri's standard NSIS maintenance page detects the existing registration and restores its installation directory. The custom English strings expose a clear **Update existing installation** option; the application does not implement a background updater. A preinstall hook independently compares registered versions before copying files, including silent installs where the maintenance page is skipped.
+
+After building, keep the previous `SF-Tools-0.2.1-windows-x64.exe` portable artifact in `artifacts/windows/` and run:
+
+```powershell
+npm run test:installer -- --prepare
+```
+
+This compiles old/new installer fixtures from the generated production template under a unique test-only product, bundle ID, and executable name, and installs the 0.2.1 fixture in the workspace. It does not replace the user's SF-Tools installation. Launch the printed `newInstaller`, advance to the maintenance page, verify the Update option, then Cancel. Finish the automated update/reinstall/downgrade and cleanup checks using the printed fixture path:
+
+```powershell
+npm run test:installer -- --verify <fixture-path>
+```
+
+The test verifies Windows registration, preservation of the original location and an existing data file, the installed payload hash, same-version reinstall, rejected silent downgrade, and cleanup of only the isolated test installation. Results are written to `validation/installer-upgrade-validation.json`. A previous portable artifact alone is not evidence that the original published installer was installed; these are controlled installer fixtures using the production maintenance flow.
 
 Names derive from `package.json`. Keep the package, Cargo, Tauri, and application display versions synchronized when releasing.
 

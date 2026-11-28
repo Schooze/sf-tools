@@ -3,6 +3,7 @@ import { AppView, ToastMessage } from '../types';
 
 interface AppStore {
   currentView: AppView;
+  navigationEpoch: number;
   setCurrentView: (view: AppView) => void;
   isSidebarCollapsed: boolean;
   toggleSidebar: () => void;
@@ -19,7 +20,12 @@ interface AppStore {
 
 export const useAppStore = create<AppStore>((set) => ({
   currentView: 'overview',
-  setCurrentView: (view) => set({ currentView: view }),
+  navigationEpoch: 0,
+  setCurrentView: (view) =>
+    set((s) => ({
+      currentView: view,
+      navigationEpoch: s.navigationEpoch + (s.currentView === view ? 0 : 1),
+    })),
   isSidebarCollapsed: false,
   toggleSidebar: () => set((s) => ({ isSidebarCollapsed: !s.isSidebarCollapsed })),
   sidebarWidth: 256,

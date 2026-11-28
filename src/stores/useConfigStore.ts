@@ -12,6 +12,7 @@ import {
 import { useAppStore } from './useAppStore';
 import { useConnectionStore } from './useConnectionStore';
 import { useTelemetryStore } from './useTelemetryStore';
+import { useCoggingStore } from './useCoggingStore';
 interface ConfigStore {
   deviceConfig: MotorConfig;
   localConfig: MotorConfig;
@@ -131,6 +132,7 @@ export const useConfigStore = create<ConfigStore>((set, get) => ({
     set({ isSaving: true });
     try {
       get().loadConfig(await SFBridge.saveConfig());
+      useCoggingStore.getState().saved();
       toast(
         'success',
         'Flash save acknowledged',
@@ -150,6 +152,7 @@ export const useConfigStore = create<ConfigStore>((set, get) => ({
     set({ isSaving: true });
     try {
       const result = await SFBridge.restoreDefaults();
+      useCoggingStore.getState().reset();
       get().loadConfig(result.config);
       useConnectionStore.setState({ nodeId: result.info.node_id, deviceInfo: result.info });
       toast(

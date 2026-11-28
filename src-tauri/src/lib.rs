@@ -1,3 +1,4 @@
+mod cogging;
 #[cfg(feature = "desktop")]
 mod commands;
 mod device;
@@ -31,6 +32,7 @@ pub fn run() {
             commands::get_telemetry_sample,
             commands::get_diagnostics,
             commands::run_commissioning_action,
+            commands::set_cogging_test,
             commands::upload_pvt,
             commands::run_pvt,
             commands::move_trajectory,
