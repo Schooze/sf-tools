@@ -65,6 +65,8 @@ export interface ConnectionResult {
 export interface CommissionResult {
   config: MotorConfig;
   cogging_lut: number[];
+  cogging_recording_confirmed: boolean;
+  cogging_capture_warning: string | null;
 }
 export interface PvtPoint {
   position_deg: number;

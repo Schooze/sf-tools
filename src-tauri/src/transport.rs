@@ -121,6 +121,12 @@ impl Observed {
                         }
                     } else {
                         self.diagnostics.malformed += 1;
+                        if f.address == 92 {
+                            self.cogging_errors.insert(
+                                f.node,
+                                "Cogging capture contains a malformed sample payload".into(),
+                            );
+                        }
                     }
                 }
             }

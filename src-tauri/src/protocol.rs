@@ -323,4 +323,6 @@ mod tests {
 pub struct CommissionResult {
     pub config: MotorConfig,
     pub cogging_lut: Vec<f64>,
+    pub cogging_recording_confirmed: bool,
+    pub cogging_capture_warning: Option<String>,
 }

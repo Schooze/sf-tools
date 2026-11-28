@@ -12,6 +12,9 @@ import {
   version,
 } from './paths.mjs';
 
+const previousVersion = process.env.SF_TOOLS_TEST_PREVIOUS_VERSION ?? '0.2.2';
+assert.match(previousVersion, /^\d+\.\d+\.\d+$/);
+
 // Exercise the generated production NSIS flow under a unique identity. Never
 // install over, uninstall, or edit the registry keys of the user's SF-Tools.
 function run(executable, args, options = {}) {
@@ -86,6 +89,7 @@ async function prepare() {
     oldInstaller: path.join(fixture, 'old-setup.exe'),
     newInstaller: path.join(fixture, 'new-setup.exe'),
     targetVersion: version,
+    previousVersion,
   };
   assert.equal(registry(manifest.product), null);
   const source = await readFile(
@@ -105,8 +109,8 @@ async function prepare() {
   await compileFixture(
     source,
     manifest,
-    '0.2.1',
-    path.join(windowsOutput, 'SF-Tools-0.2.1-windows-x64.exe'),
+    previousVersion,
+    path.join(windowsOutput, `SF-Tools-${previousVersion}-windows-x64.exe`),
     manifest.oldInstaller,
   );
   await compileFixture(
@@ -117,7 +121,7 @@ async function prepare() {
     manifest.newInstaller,
   );
   run(manifest.oldInstaller, ['/S', '/NS', '/D=' + manifest.install]);
-  assert.equal(registry(manifest.product)?.DisplayVersion, '0.2.1');
+  assert.equal(registry(manifest.product)?.DisplayVersion, previousVersion);
   await writeFile(
     path.join(manifest.install, 'preserve-existing-data.txt'),
     'keep this existing data\n',
@@ -133,9 +137,10 @@ async function verify(fixture) {
   assert.match(manifest.product, /^SF-Tools Upgrade Test [a-f0-9]{8}$/);
   assert.equal(manifest.install, path.join(fixture, 'installed'));
   assert.equal(manifest.targetVersion, version);
+  assert.equal(manifest.previousVersion, previousVersion);
   const location = () => registry(manifest.product)?.InstallLocation?.replaceAll('"', '');
   assert.equal(location(), manifest.install);
-  assert.equal(registry(manifest.product)?.DisplayVersion, '0.2.1');
+  assert.equal(registry(manifest.product)?.DisplayVersion, previousVersion);
   run(manifest.newInstaller, ['/S', '/UPDATE', '/NS']);
   assert.equal(registry(manifest.product)?.DisplayVersion, version);
   assert.equal(location(), manifest.install);
@@ -166,8 +171,8 @@ async function verify(fixture) {
     fixture,
     product: manifest.product,
     cases: [
-      'isolated 0.2.1 installation detected',
-      '0.2.1 to ' + version + ' update keeps location and existing data',
+      'isolated ' + previousVersion + ' installation detected',
+      previousVersion + ' to ' + version + ' update keeps location and existing data',
       'installed executable matches published portable payload',
       'same-version reinstall succeeds',
       'silent downgrade rejected',

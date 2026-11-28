@@ -30,7 +30,9 @@ pub fn set_test(s: &Session, enabled: bool, t: u64) -> Result<MotorConfig, Strin
     }
     available(s, t)?;
     if !s.cogging_ready.load(Ordering::SeqCst) {
-        return Err("Record a complete cogging table in this session before testing".into());
+        return Err(
+            "A confirmed cogging recording in this session is required before testing".into(),
+        );
     }
     let result = (|| {
         disable(s, t)?;
@@ -131,9 +133,23 @@ fn record_with_limits(
                 return Ok(CommissionResult {
                     config: s.read_config(t)?,
                     cogging_lut: lut,
+                    cogging_recording_confirmed: true,
+                    cogging_capture_warning: None,
                 });
             }
             if Instant::now() >= end {
+                // Firmware 0.3.0 stops plotter_line inside get_cogging_current
+                // before its send loop flushes the last sample. The completion
+                // event above confirms the on-drive recording independently of
+                // the PC's diagnostic copy. Preserve all received values as-is.
+                if lut.len() == 1023 {
+                    return Ok(CommissionResult {
+                        config: s.read_config(t)?,
+                        cogging_lut: lut,
+                        cogging_recording_confirmed: true,
+                        cogging_capture_warning: Some("Firmware reported recording complete, but the PC received only 1023/1024 samples. Manual testing uses the on-drive table. The missing sample has not been reconstructed; partial CSV/graph use received order, not mechanical position.".into()),
+                    });
+                }
                 return Err(format!(
                     "Cogging capture incomplete: {}/1024 samples",
                     lut.len()
@@ -188,6 +204,7 @@ mod tests {
         fault: Arc<AtomicU8>,
         sent: Arc<Mutex<Vec<Frame>>>,
         recording: bool,
+        cogging_stream_count: usize,
     }
     impl Link for TestLink {
         fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
@@ -196,6 +213,7 @@ mod tests {
             self.sent.lock().push(frame.clone());
             if frame.kind == WRITE && frame.address == 85 {
                 self.recording = true;
+                self.cogging_stream_count = 0;
             }
             let reject = (fault == 5 && frame.kind == WRITE && frame.address == 91)
                 || (fault == 7 && self.recording && frame.kind == ENABLE_STREAM)
@@ -234,15 +252,24 @@ mod tests {
             let fault = self.fault.load(Ordering::SeqCst);
             let mut out = vec![];
             for mut frame in self.decoder.feed(&bytes) {
-                if fault == 3 && frame.kind == EVENT && frame.address == 1 {
+                if [3, 11].contains(&fault) && frame.kind == EVENT && frame.address == 1 {
                     continue;
                 }
                 if frame.kind == STREAM && frame.address == 92 {
+                    self.cogging_stream_count += 1;
+                    if ([9, 11].contains(&fault) && self.cogging_stream_count == 1024)
+                        || (fault == 10 && [1, 1024].contains(&self.cogging_stream_count))
+                    {
+                        continue;
+                    }
                     if fault == 1 {
                         continue;
                     }
                     if fault == 2 {
                         frame.data = f32::NAN.to_le_bytes().to_vec();
+                    }
+                    if fault == 12 && self.cogging_stream_count == 1024 {
+                        frame.data.truncate(3);
                     }
                 }
                 out.extend(frame.bytes());
@@ -256,12 +283,13 @@ mod tests {
         let sent = Arc::new(Mutex::new(vec![]));
         let s = Session::start(
             Box::new(TestLink {
-                sim: DeviceSimulator::new(0),
+                sim: DeviceSimulator::with_complete_cogging_transfer(0),
                 decoder: Decoder::default(),
                 replies: VecDeque::new(),
                 fault: fault.clone(),
                 sent: sent.clone(),
                 recording: false,
+                cogging_stream_count: 0,
             }),
             0,
             true,
@@ -278,6 +306,8 @@ mod tests {
         s.write(91, &[1.], s.token()).unwrap();
         let result = record(&s, s.token()).unwrap();
         assert_eq!(result.cogging_lut.len(), 1024);
+        assert!(result.cogging_recording_confirmed);
+        assert!(result.cogging_capture_warning.is_none());
         assert_eq!(result.config["anti_cogging_enable"], 0.);
         assert_eq!(result.config["motor_mode"], 0.);
         assert!(!s.enabled.load(Ordering::SeqCst));
@@ -326,7 +356,7 @@ mod tests {
         let (s, _, sent) = fixture(0);
         assert!(set_test(&s, true, s.token())
             .unwrap_err()
-            .contains("complete cogging"));
+            .contains("confirmed cogging"));
         s.write(13, &[1.], s.token()).unwrap();
         sent.lock().clear();
         assert!(record(&s, s.token()).unwrap_err().contains("Sensored"));
@@ -441,6 +471,53 @@ mod tests {
             .lock()
             .iter()
             .any(|f| f.kind == WRITE && f.address == 85));
+        s.close();
+    }
+    #[test]
+    fn confirmed_recording_with_1023_samples_can_test_without_fabricating_a_sample() {
+        let (s, _, _) = fixture(9);
+        let result = record_with_limits(&s, s.token(), 2, Duration::from_secs(3)).unwrap();
+        assert!(result.cogging_recording_confirmed);
+        assert_eq!(result.cogging_lut.len(), 1023);
+        assert!(result
+            .cogging_capture_warning
+            .unwrap()
+            .contains("1023/1024"));
+        assert!(!s.enabled.load(Ordering::SeqCst));
+        assert_eq!(*s.subscriptions.lock(), vec![72, 79]);
+        assert!(s.cogging_ready.load(Ordering::SeqCst));
+        set_test(&s, true, s.token()).unwrap();
+        write_verified(&s, 91, &[1.], s.token()).unwrap();
+        set_test(&s, false, s.token()).unwrap();
+        s.write(8, &[], s.token()).unwrap();
+        s.close();
+    }
+    #[test]
+    fn an_unrecognized_short_transfer_still_blocks_testing() {
+        let (s, _, _) = fixture(10);
+        let error = record_with_limits(&s, s.token(), 2, Duration::from_secs(3)).unwrap_err();
+        assert!(error.contains("1022/1024"), "{error}");
+        assert!(!s.cogging_ready.load(Ordering::SeqCst));
+        assert!(set_test(&s, true, s.token()).is_err());
+        s.close();
+    }
+    #[test]
+    fn short_transfer_without_completion_event_cannot_unlock_testing() {
+        let (s, _, _) = fixture(11);
+        assert!(record_with_limits(&s, s.token(), 2, Duration::from_secs(3)).is_err());
+        assert_eq!(s.observed.lock().cogging.get(&0).unwrap().len(), 1023);
+        assert!(!s.cogging_ready.load(Ordering::SeqCst));
+        assert!(set_test(&s, true, s.token()).is_err());
+        assert!(s.diagnostics().cogging_restart_required);
+        s.close();
+    }
+    #[test]
+    fn malformed_last_sample_does_not_masquerade_as_the_known_firmware_omission() {
+        let (s, _, _) = fixture(12);
+        let error = record_with_limits(&s, s.token(), 2, Duration::from_secs(3)).unwrap_err();
+        assert!(error.contains("malformed"), "{error}");
+        assert!(!s.cogging_ready.load(Ordering::SeqCst));
+        assert!(set_test(&s, true, s.token()).is_err());
         s.close();
     }
 }

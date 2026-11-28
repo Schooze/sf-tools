@@ -1,6 +1,6 @@
 # Firmware compatibility
 
-SF-Tools 0.2.2 targets **SF-Motion 0.3.0**, [commit 2e58c941620b2fbd82c751d390fcecee27f16ece](https://github.com/sirojudinMunir/sf-motion/commit/2e58c941620b2fbd82c751d390fcecee27f16ece), dated 21 November 2026. Older protocols are not supported.
+SF-Tools 0.2.3 targets **SF-Motion 0.3.0**, [commit 2e58c941620b2fbd82c751d390fcecee27f16ece](https://github.com/sirojudinMunir/sf-motion/commit/2e58c941620b2fbd82c751d390fcecee27f16ece), dated 21 November 2026. Older protocols are not supported.
 
 ## Feature matrix
 
@@ -52,7 +52,8 @@ Responses, telemetry, and events are separate. A response timeout closes the ses
 - Commissioning waits for events after starting each operation. Events may be lost; a timeout means completion is unconfirmed. Failed sequences stop before the next step.
 - There is no firmware commissioning-abort register. E-STOP disables output and cancels host waiting, but the internal firmware routine may remain active.
 - Cogging channel 92 is a finite LUT acquisition rather than continuous telemetry. SF-Tools collects 1024 samples and restores normal subscriptions afterward.
-- The integrated cogging panel requires Sensored FOC and a complete finite capture in the current connection/node session before manual testing. Recording disables compensation; manual testing verifies Torque mode and a zero current reference before allowing OFF/ON comparison. End test disables output without restoring previous motion.
+- The integrated cogging panel requires Sensored FOC and a confirmed recording in the current connection/node session before manual testing. The pinned firmware's `get_cogging_current` clears `plotter_line` before the send loop flushes the final frame, so its PC transfer can contain only 1,023 values even after recording completes. The app accepts this specific finite short-transfer case with a warning after the capture timeout; it does not invent the missing value. Partial plots/CSV show received order rather than mechanical angle because the stream has no sample index. Full 1,024-value transfers remain supported. Other missing samples or malformed values remain failures.
+- Recording disables compensation; manual testing verifies Torque mode and a zero current reference before allowing OFF/ON comparison. End test disables output without restoring previous motion. The simulator now reproduces the pinned firmware's 1,023-frame transfer; the full-transfer path is also covered in backend tests.
 - An unconfirmed cogging recording blocks further writes/commissioning in that session until board restart and reconnection. The app cannot detect a physical restart through this protocol. Save ACK/readback does not prove table persistence or validity after restart.
 - Automatic LUT output is available on direct USB. Through USB-to-CAN, measurement may complete while LUT acquisition is reported incomplete because samples were not forwarded.
 

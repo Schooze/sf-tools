@@ -81,6 +81,7 @@ pub struct DeviceSimulator {
     nodes: HashMap<u8, Node>,
     out: VecDeque<Vec<u8>>,
     decoder: Decoder,
+    cogging_samples: usize,
 }
 impl DeviceSimulator {
     pub fn new(node: u8) -> Self {
@@ -90,7 +91,15 @@ impl DeviceSimulator {
             nodes,
             out: VecDeque::new(),
             decoder: Decoder::default(),
+            // Match the pinned firmware's missing final stream frame.
+            cogging_samples: 1023,
         }
+    }
+    #[cfg(test)]
+    pub(crate) fn with_complete_cogging_transfer(node: u8) -> Self {
+        let mut sim = Self::new(node);
+        sim.cogging_samples = 1024;
+        sim
     }
     fn reply(&mut self, n: u8, a: u8, d: Vec<u8>) {
         self.out.push_back(
@@ -418,7 +427,7 @@ impl DeviceSimulator {
                 }
             }
             if let Some(i) = n.cogging {
-                if i < 1024 {
+                if i < self.cogging_samples {
                     let v = ((i as f32 / 1024.) * std::f32::consts::PI * 14.).sin() * 0.08;
                     self.out.push_back(
                         Frame {

@@ -75,12 +75,12 @@ test('cogging panel locks recording and testing until preparation and capture', 
   assert.ok(!buttonDisabled(prepared, 'Record cogging'));
   const busy = renderView('commissioning', true, {
     busy: true,
-    cogging: { prepared: true, phase: 'ready', lut },
+    cogging: { prepared: true, phase: 'ready', recordingConfirmed: true, lut },
   });
   assert.ok(buttonDisabled(busy, 'Start manual test'));
   const wrongMode = renderView('commissioning', true, {
     config: { foc_mode: 1 },
-    cogging: { prepared: true, phase: 'ready', lut },
+    cogging: { prepared: true, phase: 'ready', recordingConfirmed: true, lut },
   });
   assert.ok(buttonDisabled(wrongMode, 'Start manual test'));
   assert.ok(wrongMode.includes('Select and apply Sensored'));
@@ -97,7 +97,7 @@ test('cogging plot scales current, exports position, and rejects partial or inva
 });
 test('complete capture exposes graph and manual test; failed capture cannot unlock it', () => {
   const ready = renderView('commissioning', true, {
-    cogging: { phase: 'ready', lut, pendingSave: true },
+    cogging: { phase: 'ready', recordingConfirmed: true, lut, pendingSave: true },
   });
   assert.ok(!buttonDisabled(ready, 'Start manual test'));
   assert.ok(!buttonDisabled(ready, 'Save to flash'));
@@ -121,7 +121,12 @@ test('cogging actions verify OFF/ON, preserve unrelated edits, and reset across 
     cogging_restart_required: false,
     cogging_test_active: g.getState().testActive,
   });
-  bridge.runCommissioningAction = async () => ({ config: current, cogging_lut: lut });
+  bridge.runCommissioningAction = async () => ({
+    config: current,
+    cogging_lut: lut,
+    cogging_recording_confirmed: true,
+    cogging_capture_warning: null,
+  });
   bridge.setCoggingTest = async (enabled) => {
     calls.push(['test', enabled]);
     return current;
@@ -179,7 +184,7 @@ test('capture failure and readback errors never report a successful test or togg
     await g.getState().record();
     assert.equal(g.getState().phase, 'failed');
     assert.equal(g.getState().lut.length, 0);
-    g.setState({ phase: 'testing', lut, testActive: true });
+    g.setState({ phase: 'testing', recordingConfirmed: true, lut, testActive: true });
     bridge.writeRegister = async () => {
       throw Error('ACK received, but readback did not match');
     };
@@ -205,7 +210,12 @@ test('late acquisition results cannot repopulate a disconnected session', async 
   try {
     const task = g.getState().record();
     h.useConnectionStore.getState().connectionLost('unplugged');
-    complete({ config, cogging_lut: lut });
+    complete({
+      config,
+      cogging_lut: lut,
+      cogging_recording_confirmed: true,
+      cogging_capture_warning: null,
+    });
     await task;
     assert.equal(g.getState().lut.length, 0);
     assert.equal(g.getState().phase, 'idle');
@@ -216,7 +226,7 @@ test('late acquisition results cannot repopulate a disconnected session', async 
 });
 
 test('changed motor or encoder calibration invalidates the captured session table', () => {
-  renderView('commissioning', true, { cogging: { phase: 'ready', lut } });
+  renderView('commissioning', true, { cogging: { phase: 'ready', recordingConfirmed: true, lut } });
   h.useCoggingStore.getState().syncDiagnostics({
     cogging_ready: false,
     cogging_test_active: false,
@@ -227,7 +237,7 @@ test('changed motor or encoder calibration invalidates the captured session tabl
 });
 
 test('leaving and returning during test startup still ends the test', async () => {
-  renderView('commissioning', true, { cogging: { phase: 'ready', lut } });
+  renderView('commissioning', true, { cogging: { phase: 'ready', recordingConfirmed: true, lut } });
   const { SFBridge: bridge, useCoggingStore: g } = h;
   const original = { ...bridge };
   const config = { ...h.useConfigStore.getState().deviceConfig };
@@ -259,4 +269,77 @@ test('leaving and returning during test startup still ends the test', async () =
   } finally {
     Object.assign(bridge, original);
   }
+});
+
+test('confirmed 1023-sample capture unlocks testing and saves without fabricating positions', async () => {
+  renderView('commissioning', true, { cogging: { prepared: true } });
+  const { SFBridge: bridge, useCoggingStore: g, useConfigStore: config } = h;
+  const original = { ...bridge };
+  const partial = lut.slice(0, 1023);
+  const warning = 'Firmware reported recording complete; PC transfer is 1023/1024 samples.';
+  const calls = [];
+  bridge.runCommissioningAction = async () => ({
+    config: config.getState().deviceConfig,
+    cogging_lut: partial,
+    cogging_recording_confirmed: true,
+    cogging_capture_warning: warning,
+  });
+  bridge.getDiagnostics = async () => ({
+    connected: true,
+    cogging_ready: true,
+    cogging_test_active: g.getState().testActive,
+    cogging_restart_required: false,
+  });
+  bridge.setCoggingTest = async (enabled) => {
+    calls.push(['test', enabled]);
+    return config.getState().deviceConfig;
+  };
+  bridge.saveConfig = async () => {
+    calls.push(['save']);
+    return config.getState().deviceConfig;
+  };
+  try {
+    await g.getState().record();
+    assert.equal(g.getState().phase, 'ready');
+    assert.equal(g.getState().error, null);
+    assert.equal(g.getState().recordingConfirmed, true);
+    assert.equal(g.getState().captureWarning, warning);
+    assert.equal(g.getState().lut.length, 1023);
+    await g.getState().startTest();
+    assert.equal(g.getState().testActive, true);
+    await g.getState().endTest();
+    await g.getState().save();
+    assert.ok(calls.some((c) => c[0] === 'save'));
+    const csv = h.coggingModel.coggingCsv(g.getState().lut);
+    assert.equal(csv.split('\n').length, 1024); // header + 1023 actual values
+    assert.equal(csv.split('\n')[0], 'received_index,current_A');
+    assert.ok(!csv.includes('angle_deg'));
+    assert.equal(h.coggingModel.coggingPlot(partial).complete, false);
+  } finally {
+    Object.assign(bridge, original);
+  }
+  const html = renderView('commissioning', true, {
+    cogging: {
+      phase: 'ready',
+      recordingConfirmed: true,
+      lut: partial,
+      captureWarning: warning,
+      pendingSave: true,
+    },
+  });
+  assert.ok(html.includes('1023 / 1024 samples received'));
+  assert.ok(html.includes(warning));
+  assert.ok(!buttonDisabled(html, 'Start manual test'));
+  assert.ok(!buttonDisabled(html, 'Save to flash'));
+  assert.ok(html.includes('Export received samples CSV'));
+  assert.ok(!html.includes('0 to 360 degrees'));
+});
+
+test('1023 values without a confirmed recording never unlock testing', () => {
+  const html = renderView('commissioning', true, {
+    cogging: { phase: 'ready', recordingConfirmed: false, lut: lut.slice(0, 1023) },
+  });
+  assert.ok(buttonDisabled(html, 'Start manual test'));
+  assert.ok(buttonDisabled(html, 'Save to flash'));
+  assert.throws(() => h.coggingModel.coggingCsv(lut.slice(0, 1022)));
 });

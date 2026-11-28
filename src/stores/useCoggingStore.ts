@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { SFBridge } from '../lib/tauri-bridge';
-import { validCoggingLut, type CoggingPhase } from '../lib/cogging-model';
+import { validCoggingCapture, type CoggingPhase } from '../lib/cogging-model';
 import { useConnectionStore } from './useConnectionStore';
 import { useConfigStore } from './useConfigStore';
 import { useAppStore } from './useAppStore';
@@ -17,6 +17,8 @@ export interface CoggingStore {
   restartRequired: boolean;
   testActive: boolean;
   readbackKnown: boolean;
+  recordingConfirmed: boolean;
+  captureWarning: string | null;
   setPrepared: (prepared: boolean) => void;
   reset: () => void;
   syncDiagnostics: (d: Diagnostics) => void;
@@ -73,6 +75,8 @@ export const useCoggingStore = create<CoggingStore>((set, get) => {
     restartRequired: false,
     testActive: false,
     readbackKnown: true,
+    recordingConfirmed: false,
+    captureWarning: null,
     setPrepared: (prepared) => set({ prepared }),
     reset: () =>
       set({
@@ -85,6 +89,8 @@ export const useCoggingStore = create<CoggingStore>((set, get) => {
         restartRequired: false,
         testActive: false,
         readbackKnown: true,
+        recordingConfirmed: false,
+        captureWarning: null,
       }),
     saved: () => set({ pendingSave: false }),
     syncDiagnostics: (d) => {
@@ -96,14 +102,16 @@ export const useCoggingStore = create<CoggingStore>((set, get) => {
         patch.error =
           'Completion is unconfirmed. Restart the board and reconnect; the firmware has no commissioning-abort command.';
       if (get().phase === 'testing' && !d.cogging_test_active)
-        patch.phase = validCoggingLut(get().lut) ? 'ready' : 'idle';
+        patch.phase = get().recordingConfirmed && validCoggingCapture(get().lut) ? 'ready' : 'idle';
       if (
         d.cogging_ready === false &&
-        validCoggingLut(get().lut) &&
+        get().recordingConfirmed &&
         get().phase !== 'recording' &&
         !useConnectionStore.getState().busy
       ) {
         patch.lut = [];
+        patch.recordingConfirmed = false;
+        patch.captureWarning = null;
         patch.phase = 'idle';
         patch.error =
           'The captured table is no longer available for testing. Record again after motor or encoder changes.';
@@ -122,20 +130,33 @@ export const useCoggingStore = create<CoggingStore>((set, get) => {
       }
       const epoch = get().epoch;
       await perform('Record cogging', async () => {
-        set({ phase: 'recording', lut: [], error: null, pendingSave: true });
+        set({
+          phase: 'recording',
+          lut: [],
+          error: null,
+          pendingSave: true,
+          recordingConfirmed: false,
+          captureWarning: null,
+        });
         const result = await SFBridge.runCommissioningAction('measure_cogging');
         if (get().epoch !== epoch) return;
         useConfigStore.getState().mergeFromDevice(result.config);
-        if (!validCoggingLut(result.cogging_lut))
-          throw Error('A complete table of 1024 finite samples was not received');
-        set({ phase: 'ready', lut: result.cogging_lut, readbackKnown: true });
+        if (!result.cogging_recording_confirmed || !validCoggingCapture(result.cogging_lut))
+          throw Error('A confirmed recording and supported finite capture were not received');
+        set({
+          phase: 'ready',
+          lut: result.cogging_lut,
+          readbackKnown: true,
+          recordingConfirmed: true,
+          captureWarning: result.cogging_capture_warning,
+        });
       });
     },
     startTest: async () => {
       try {
         requireAvailable();
-        if (!validCoggingLut(get().lut))
-          throw Error('Record a complete table in this session first');
+        if (!get().recordingConfirmed || !validCoggingCapture(get().lut))
+          throw Error('A confirmed cogging recording in this session is required first');
       } catch (e) {
         set({ error: String(e) });
         return;
@@ -171,7 +192,7 @@ export const useCoggingStore = create<CoggingStore>((set, get) => {
     setCompensation: async (enabled) => {
       try {
         requireAvailable();
-        if (!get().testActive || !validCoggingLut(get().lut))
+        if (!get().testActive || !get().recordingConfirmed || !validCoggingCapture(get().lut))
           throw Error('Start the manual test first');
       } catch (e) {
         set({ error: String(e) });
@@ -190,7 +211,12 @@ export const useCoggingStore = create<CoggingStore>((set, get) => {
     save: async () => {
       try {
         requireAvailable();
-        if (get().testActive || get().phase !== 'ready' || !validCoggingLut(get().lut))
+        if (
+          get().testActive ||
+          get().phase !== 'ready' ||
+          !get().recordingConfirmed ||
+          !validCoggingCapture(get().lut)
+        )
           throw Error('Finish recording and end the manual test before saving');
       } catch (e) {
         set({ error: String(e) });

@@ -2,7 +2,7 @@
 
 Desktop configuration, commissioning, motion control, and telemetry for **SF-Motion** motor controllers.
 
-**Application:** 0.2.2 · **Firmware:** 0.3.0 · **Platform:** Windows x64
+**Application:** 0.2.3 · **Firmware:** 0.3.0 · **Platform:** Windows x64
 
 ![SF-Tools Motion Control](docs/assets/motion-control.png)
 

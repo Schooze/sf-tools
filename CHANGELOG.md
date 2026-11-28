@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3 - 2026-11-28
+
+- Handle the pinned firmware's 1023/1024 cogging transfer after its recording-complete event: permit an explicit on-drive manual test and save, while retaining a partial-capture warning.
+- Keep incomplete transfers distinct from completed recordings. Do not reconstruct missing values or assign mechanical positions to partial CSV/plots; missing completion events, malformed values, and other short captures remain failures.
+- Make the simulator reproduce the firmware's final-frame omission and add frontend, backend, and native UI regressions.
+
 ## 0.2.2 - 2026-11-28
 
 - Add an integrated direct-USB cogging panel with 1,024-sample acquisition, scaled current-versus-angle graph, and CSV export.

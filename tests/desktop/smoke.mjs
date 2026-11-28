@@ -11,8 +11,13 @@ import {
 } from '../../scripts/paths.mjs';
 const fixture = path.join(testCache, 'desktop-smoke-' + Date.now());
 await mkdir(fixture, { recursive: true });
+const reportDirectory = process.env.SF_TOOLS_SMOKE_REPORT_DIR ?? validationOutput;
+await mkdir(reportDirectory, { recursive: true });
 const executable = path.join(fixture, 'sf-tools.exe');
-await copyFile(path.join(windowsOutput, portableFilename), executable);
+await copyFile(
+  process.env.SF_TOOLS_SMOKE_EXECUTABLE ?? path.join(windowsOutput, portableFilename),
+  executable,
+);
 const server = net.createServer();
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
@@ -133,7 +138,7 @@ try {
   );
   const screenshot = await command('Page.captureScreenshot', { format: 'png' });
   await writeFile(
-    path.join(validationOutput, 'desktop-smoke.png'),
+    path.join(reportDirectory, 'desktop-smoke.png'),
     Buffer.from(screenshot.data, 'base64'),
   );
   await clickButton('Self Commissioning');
@@ -149,8 +154,8 @@ try {
   await evaluate('document.querySelector("input[type=checkbox]").click()');
   await clickButton('Record cogging');
   await until(
-    () => evaluate('document.body.innerText.includes("1024 / 1024 samples received")'),
-    'complete LUT acquisition',
+    () => evaluate('document.body.innerText.includes("1023 / 1024 samples received")'),
+    'confirmed recording with known 1023-sample firmware transfer',
   );
   await clickButton('Start manual test');
   await until(
@@ -195,7 +200,7 @@ try {
   );
   await clickButton('Self Commissioning');
   await until(
-    () => evaluate('document.body.innerText.includes("1024 / 1024 samples received")'),
+    () => evaluate('document.body.innerText.includes("1023 / 1024 samples received")'),
     'LUT retained on navigation',
   );
   // Also exercise leaving and returning while the start command is in flight.
@@ -218,7 +223,7 @@ try {
   );
   const coggingScreenshot = await command('Page.captureScreenshot', { format: 'png' });
   await writeFile(
-    path.join(validationOutput, 'desktop-cogging.png'),
+    path.join(reportDirectory, 'desktop-cogging.png'),
     Buffer.from(coggingScreenshot.data, 'base64'),
   );
   await evaluate(
@@ -235,7 +240,7 @@ try {
       'single EXE starts native WebView UI',
       'connect simulator through actual UI',
       'Motion Control page renders',
-      'cogging records 1024 samples through UI',
+      'cogging confirms recording and handles the 1023-sample firmware transfer through UI',
       'manual Torque-zero test and verified OFF/ON',
       'end test and save configuration through UI',
       'navigation disables manual test and retains session LUT',
@@ -251,7 +256,7 @@ try {
   if (app.exitCode !== 0) throw Error('Application exited with code ' + app.exitCode);
   report.cases.push('test application exits successfully');
   await writeFile(
-    path.join(validationOutput, 'desktop-validation.json'),
+    path.join(reportDirectory, 'desktop-validation.json'),
     JSON.stringify(report, null, 2) + '\n',
   );
   console.log(JSON.stringify(report, null, 2));

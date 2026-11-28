@@ -170,6 +170,8 @@ pub fn run_commission(
     Ok(CommissionResult {
         config: s.read_config(t)?,
         cogging_lut: vec![],
+        cogging_recording_confirmed: false,
+        cogging_capture_warning: None,
     })
 }
 pub fn change_node(s: &Session, node: u8, t: u64) -> Result<(DeviceInfo, MotorConfig), String> {
@@ -302,7 +304,9 @@ mod tests {
         s.enabled.store(true, Ordering::SeqCst);
         s.set_streams(vec![72, 79], s.token()).unwrap();
         let r = run_commission(&s, "measure_cogging", 500., s.token()).unwrap();
-        assert_eq!(r.cogging_lut.len(), 1024);
+        assert_eq!(r.cogging_lut.len(), 1023);
+        assert!(r.cogging_recording_confirmed);
+        assert!(r.cogging_capture_warning.is_some());
         assert_eq!(*s.subscriptions.lock(), vec![72, 79]);
         assert!(!s.cogging.load(Ordering::SeqCst));
         s.close();
