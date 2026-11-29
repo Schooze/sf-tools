@@ -63,4 +63,4 @@ Outputs are generated in `artifacts/windows/` and excluded from Git. Publish rel
 
 ## License
 
-An application license has not yet been selected. No application license is added by this release. The vendored SF-Motion reference files retain their [upstream MIT license](shared/firmware/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).
+SF-Tools is licensed under the [MIT License](LICENSE). The vendored SF-Motion reference files retain their [upstream MIT license](shared/firmware/LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).

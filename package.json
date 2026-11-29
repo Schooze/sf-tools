@@ -44,6 +44,7 @@
   },
   "description": "Desktop configuration, motion control, commissioning, and telemetry for SF-Motion controllers",
   "author": "SF Robotics",
+  "license": "MIT",
   "engines": {
     "node": ">=22"
   },

@@ -3,6 +3,7 @@ name = "sf-tools"
 version = "0.2.4"
 description = "SF-Tools - Motor Controller Configuration and Diagnostic Tool"
 authors = ["SF Robotics"]
+license = "MIT"
 edition = "2021"
 
 [lib]

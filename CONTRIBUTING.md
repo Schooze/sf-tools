@@ -22,6 +22,6 @@ For Windows packaging changes, also run `npm run build:windows` and `npm run tes
 
 Use `npm run format` for maintained files. Keep lockfiles committed and generated binaries, caches, and reports out of source commits. Leave pinned upstream snapshots unchanged unless intentionally updating the supported firmware reference.
 
-## License status
+## License
 
-An application license has not yet been selected. Do not add or change an application license without a maintainer decision. Existing upstream and third-party license notices must be preserved.
+SF-Tools is licensed under the [MIT License](LICENSE). Contributions are provided under the same license. Existing upstream and third-party license notices must be preserved.

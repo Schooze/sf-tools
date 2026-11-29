@@ -71,4 +71,4 @@ A successful build is not a completed installer installation test or a hardware 
 
 Generated binaries and reports are ignored by Git. Do not commit the output directory or publish local cache/archive contents. Publishing, tagging, and pushing are deliberate maintainer actions; the local build does not perform them.
 
-The application license remains undecided. Preserve upstream and dependency notices when publishing.
+SF-Tools is licensed under the [MIT License](../LICENSE). Preserve upstream and dependency notices when publishing.

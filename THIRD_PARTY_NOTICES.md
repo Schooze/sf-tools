@@ -14,4 +14,4 @@ Windows packaging obtains WebView2Loader from the exact `webview2-com-sys` versi
 
 ## Application license
 
-The SF-Tools application license is not yet determined. This file records third-party provenance and does not grant an application license.
+SF-Tools is licensed under the [MIT License](LICENSE). Third-party components retain their own licenses and notices as described above.
