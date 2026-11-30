@@ -202,7 +202,7 @@ mod tests {
     use super::*;
     #[test]
     fn commissioning_reads_after_completion_and_uses_bandwidth() {
-        let s = Session::open("SIMULATOR", 115200, 0).unwrap();
+        let s = Session::open("SIMULATOR", 115200, 0, None).unwrap();
         s.write(102, &[1.], s.token()).unwrap();
         s.write(14, &[6.], s.token()).unwrap();
         s.enabled.store(true, Ordering::SeqCst);
@@ -223,7 +223,7 @@ mod tests {
     }
     #[test]
     fn invalid_configuration_writes_nothing() {
-        let s = Session::open("SIMULATOR", 115200, 0).unwrap();
+        let s = Session::open("SIMULATOR", 115200, 0, None).unwrap();
         let mut v = MotorConfig::new();
         v.insert("over_voltage".into(), 5.);
         assert!(apply_config(&s, v, s.token()).is_err());
@@ -232,7 +232,7 @@ mod tests {
     }
     #[test]
     fn partial_apply_keeps_successes() {
-        let s = Session::open("SIMULATOR", 115200, 0).unwrap();
+        let s = Session::open("SIMULATOR", 115200, 0, None).unwrap();
         let mut v = MotorConfig::new();
         v.insert("kv".into(), 300.);
         v.insert("motor_mode".into(), 2.);
@@ -298,7 +298,7 @@ mod tests {
     }
     #[test]
     fn cogging_capture_is_finite_and_restores_subscriptions() {
-        let s = Session::open("SIMULATOR", 115200, 0).unwrap();
+        let s = Session::open("SIMULATOR", 115200, 0, None).unwrap();
         s.write(102, &[1.], s.token()).unwrap();
         s.write(14, &[6.], s.token()).unwrap();
         s.enabled.store(true, Ordering::SeqCst);
@@ -313,7 +313,7 @@ mod tests {
     }
     #[test]
     fn estop_interrupts_commissioning_wait_and_next_steps() {
-        let s = Session::open("SIMULATOR", 115200, 0).unwrap();
+        let s = Session::open("SIMULATOR", 115200, 0, None).unwrap();
         s.write(102, &[1.], s.token()).unwrap();
         s.write(14, &[6.], s.token()).unwrap();
         s.enabled.store(true, Ordering::SeqCst);
@@ -328,7 +328,7 @@ mod tests {
     }
     #[test]
     fn changing_node_clears_previous_values_and_subscriptions() {
-        let s = Session::open("SIMULATOR", 115200, 0).unwrap();
+        let s = Session::open("SIMULATOR", 115200, 0, None).unwrap();
         s.set_streams(vec![72], s.token()).unwrap();
         std::thread::sleep(Duration::from_millis(10));
         assert_eq!(s.sample().node_id, 0);
@@ -341,7 +341,7 @@ mod tests {
     }
     #[test]
     fn commissioning_requires_explicit_motor_enable() {
-        let s = Session::open("SIMULATOR", 115200, 0).unwrap();
+        let s = Session::open("SIMULATOR", 115200, 0, None).unwrap();
         assert!(run_commission(&s, "measure_rs", 500., s.token())
             .unwrap_err()
             .contains("Enable motor output"));

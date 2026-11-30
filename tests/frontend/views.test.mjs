@@ -33,7 +33,103 @@ const {
   renderView,
   coggingHarness: h,
   startPortDiscovery,
+  connectionSettings,
 } = await import('../../artifacts/test-cache/view-harness.mjs');
+
+test('response timeout validates persisted settings and recovers from invalid or unavailable storage', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+    },
+  });
+  try {
+    assert.equal(connectionSettings.loadResponseTimeout(), 2000);
+    for (const value of [100, 2000, 5000, 60000]) {
+      assert.equal(connectionSettings.saveResponseTimeout(value), true);
+      assert.equal(connectionSettings.loadResponseTimeout(), value);
+    }
+    for (const value of [0, 99, 60001, -1, 2000.5, NaN, Infinity])
+      assert.equal(connectionSettings.saveResponseTimeout(value), false);
+    assert.equal(connectionSettings.loadResponseTimeout(), 60000);
+    for (const value of ['', 'NaN', '2000.5', '60001']) {
+      values.set('sf-tools.response-timeout-ms', value);
+      assert.equal(connectionSettings.loadResponseTimeout(), 2000);
+    }
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw Error('Blocked');
+      },
+    });
+    assert.equal(connectionSettings.loadResponseTimeout(), 2000);
+    assert.equal(connectionSettings.saveResponseTimeout(5000), false);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('connection passes the configured timeout and prevents changes during active sessions', async () => {
+  const {
+    SFBridge: bridge,
+    useConnectionStore: store,
+    useTelemetryStore: telemetry,
+    useAppStore: app,
+    useConfigStore: config,
+  } = h;
+  const original = { ...bridge };
+  const snapshot = store.getState();
+  const telemetrySnapshot = telemetry.getState();
+  const configSnapshot = config.getState();
+  const appSnapshot = app.getState();
+  let args;
+  bridge.connectDevice = async (...values) => {
+    args = values;
+    store.getState().setResponseTimeoutMs(9000);
+    assert.equal(store.getState().responseTimeoutMs, 5000);
+    return { firmware_version: '0.3.0' };
+  };
+  bridge.readConfig = async () => ({});
+  telemetry.setState({ startStreaming: async () => {} });
+  try {
+    store.setState({
+      isConnected: false,
+      isConnecting: false,
+      selectedPort: 'SIMULATOR',
+      nodeId: 7,
+      baudrate: 115200,
+    });
+    store.getState().setResponseTimeoutMs(5000);
+    store.getState().setResponseTimeoutMs(0);
+    assert.equal(store.getState().responseTimeoutMs, 5000);
+    assert.equal(await store.getState().connect(), true);
+    assert.deepEqual(args, ['SIMULATOR', 115200, 7, 5000]);
+    store.getState().setResponseTimeoutMs(8000);
+    assert.equal(store.getState().responseTimeoutMs, 5000);
+    store.setState({ isConnected: false });
+    store.getState().setResponseTimeoutMs(2000);
+    assert.equal(store.getState().responseTimeoutMs, 2000);
+  } finally {
+    Object.assign(bridge, original);
+    store.setState(snapshot);
+    telemetry.setState(telemetrySnapshot);
+    config.setState(configSnapshot);
+    app.setState(appSnapshot);
+  }
+});
+
+test('settings exposes the timeout range and locks editing while connected', () => {
+  const offline = renderView('settings', false);
+  assert.match(offline, /aria-label="Response timeout \(ms\)"[^>]*min="100"[^>]*max="60000"/);
+  assert.ok(offline.includes('Default: 2000 ms (2 seconds)'));
+  const connected = renderView('settings', true);
+  assert.match(connected, /aria-label="Response timeout \(ms\)"[^>]*disabled=""/);
+  assert.ok(connected.includes('Disconnect to change the response timeout.'));
+});
 
 test('port discovery scans after startup, pauses while connected, and cancels on unmount', async () => {
   let scans = 0;

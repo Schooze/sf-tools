@@ -18,12 +18,12 @@ The Windows packaging pipeline uses the GNU resource archive and requires the GN
 
 ## Output
 
-For application version 0.2.4:
+For application version 0.2.5:
 
 | Path under `artifacts/windows/`        | Purpose                                        |
 | -------------------------------------- | ---------------------------------------------- |
-| `SF-Tools-0.2.4-windows-x64.exe`       | Single-file portable application               |
-| `SF-Tools-0.2.4-windows-x64-setup.exe` | NSIS installer                                 |
+| `SF-Tools-0.2.5-windows-x64.exe`       | Single-file portable application               |
+| `SF-Tools-0.2.5-windows-x64-setup.exe` | NSIS installer                                 |
 | `SHA256SUMS.txt`                       | Checksums for both distributable files         |
 | `validation/packaging.json`            | Version and embedded payload identity          |
 | `validation/validation.json`           | Production executable simulator self-test      |

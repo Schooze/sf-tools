@@ -230,6 +230,55 @@ try {
     path.join(reportDirectory, 'desktop-terminal-help.png'),
     Buffer.from(helpScreenshot.data, 'base64'),
   );
+  await clickButton('Settings');
+  async function setTimeoutField(value) {
+    await evaluate(`(() => {
+      const field = document.querySelector('input[aria-label="Response timeout (ms)"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(String(value))});
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+  }
+  await setTimeoutField(99);
+  if (
+    !(await evaluate(
+      `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Save timeout').disabled`,
+    ))
+  )
+    throw Error('Out-of-range response timeout can be saved');
+  await setTimeoutField(5000);
+  await clickButton('Save timeout');
+  await until(
+    () => evaluate(`localStorage.getItem('sf-tools.response-timeout-ms') === '5000'`),
+    'timeout saved',
+  );
+  await command('Page.reload');
+  await until(
+    () => evaluate('document.body?.innerText.includes("Connect SIMULATOR")'),
+    'reloaded application',
+  );
+  await clickButton('Settings');
+  if (
+    !(await evaluate(
+      `document.querySelector('input[aria-label="Response timeout (ms)"]').value === '5000'`,
+    ))
+  )
+    throw Error('Response timeout did not survive reload');
+  await clickButton('Restore default timeout');
+  await until(
+    () => evaluate(`localStorage.getItem('sf-tools.response-timeout-ms') === '2000'`),
+    'default timeout restored',
+  );
+  await setTimeoutField(5000);
+  await clickButton('Save timeout');
+  const settingsScreenshot = await command('Page.captureScreenshot', { format: 'png' });
+  await writeFile(
+    path.join(reportDirectory, 'desktop-connection-settings.png'),
+    Buffer.from(settingsScreenshot.data, 'base64'),
+  );
+  const invalidTimeout = await evaluate(
+    `window.__TAURI_INTERNALS__.invoke('connect_device', { port: 'SIMULATOR', baudrate: 115200, nodeId: 0, responseTimeoutMs: 99 }).then(() => false, e => String(e).includes('100 to 60000'))`,
+  );
+  if (!invalidTimeout) throw Error('Backend accepted an invalid response timeout');
   await clickButton('Overview');
   await evaluate(
     '[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Connect SIMULATOR"))?.click()',
@@ -351,6 +400,12 @@ try {
     () => evaluate('document.body.innerText.includes("Application: ' + version + '")'),
     'new application version',
   );
+  if (
+    !(await evaluate(
+      `document.querySelector('input[aria-label="Response timeout (ms)"]').disabled`,
+    ))
+  )
+    throw Error('Connected response timeout remains editable');
   const report = {
     ok: true,
     application_version: version,
@@ -360,6 +415,9 @@ try {
       'background scans preserve an available selection',
       'window controls remain visible at 1320, 1100, 980, and 784 CSS pixels',
       'grouped Help works offline and matches connected Help',
+      'response timeout rejects invalid values, persists after reload, and restores the default',
+      'backend validates the response timeout before connecting',
+      'response timeout remains locked while connected',
       'connect simulator through actual UI',
       'Motion Control page renders',
       'cogging confirms recording and handles the 1023-sample firmware transfer through UI',

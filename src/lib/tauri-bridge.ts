@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { DEFAULT_RESPONSE_TIMEOUT_MS } from './connection-settings';
 import type {
   DeviceInfo,
   MotorConfig,
@@ -27,8 +28,12 @@ export const SFBridge = {
       : Promise.resolve([
           { name: 'SIMULATOR', description: 'Simulator requires desktop app', is_virtual: true },
         ]),
-  connectDevice: (port: string, baudrate = 115200, nodeId = 0) =>
-    call<DeviceInfo>('connect_device', { port, baudrate, nodeId }),
+  connectDevice: (
+    port: string,
+    baudrate = 115200,
+    nodeId = 0,
+    responseTimeoutMs = DEFAULT_RESPONSE_TIMEOUT_MS,
+  ) => call<DeviceInfo>('connect_device', { port, baudrate, nodeId, responseTimeoutMs }),
   disconnectDevice: () => call<boolean>('disconnect_device'),
   selectNode: (nodeId: number) => call<ConnectionResult>('select_node', { nodeId }),
   getDeviceInfo: () => call<DeviceInfo>('get_device_info'),

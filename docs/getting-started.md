@@ -2,11 +2,11 @@
 
 ## Install SF-Tools
 
-Run `SF-Tools-0.2.4-windows-x64-setup.exe` and follow the installer. It checks for WebView2 Runtime and downloads it if missing, so an initial runtime installation requires internet access.
+Run `SF-Tools-0.2.5-windows-x64-setup.exe` and follow the installer. It checks for WebView2 Runtime and downloads it if missing, so an initial runtime installation requires internet access.
 
-If a previous installer-based SF-Tools installation exists for the current Windows user, Setup displays **Existing installation detected**. Choose **Update existing installation to 0.2.4 (keep settings)** to reuse its location without uninstalling it, or choose to uninstall the previous version first. Cancel leaves the existing installation unchanged. Running the same version offers repair/reinstall; in-place downgrade is disabled. Portable copies are standalone files and are not registered installations, so Setup cannot discover arbitrary portable copies.
+If a previous installer-based SF-Tools installation exists for the current Windows user, Setup displays **Existing installation detected**. Choose **Update existing installation to 0.2.5 (keep settings)** to reuse its location without uninstalling it, or choose to uninstall the previous version first. Cancel leaves the existing installation unchanged. Running the same version offers repair/reinstall; in-place downgrade is disabled. Portable copies are standalone files and are not registered installations, so Setup cannot discover arbitrary portable copies.
 
-Alternatively, copy `SF-Tools-0.2.4-windows-x64.exe` anywhere, including the Desktop. The portable file prepares its embedded components in the current user's application-data cache. You do not need a DLL beside the EXE. The system WebView2 Runtime is still required.
+Alternatively, copy `SF-Tools-0.2.5-windows-x64.exe` anywhere, including the Desktop. The portable file prepares its embedded components in the current user's application-data cache. You do not need a DLL beside the EXE. The system WebView2 Runtime is still required.
 
 Both distributions use the same application entry point. The portable build is separate from the private engine under `src-tauri/target/`, which is an intermediate build artifact.
 
@@ -18,6 +18,8 @@ Both distributions use the same application entry point. The portable build is s
 4. For a hardware-free session, select **SIMULATOR** explicitly.
 
 Port discovery lists available serial ports; it does not automatically connect or enable output. If a selected port disappears while disconnected, the selector falls back to an available port. After a connection is lost, reconnect explicitly.
+
+**Response timeout:** The default is **2000 ms (2 seconds)** per request. While disconnected, open **Settings → Connection**, enter **Response timeout (ms)**, and choose **Save timeout** before connecting. Values from **100 to 60000 ms** are accepted and saved for future app sessions. For a slow USB-to-CAN bridge, try **5000 ms** and adjust for your link. The same timeout covers the handshake, configuration reads/writes, and requests after switching nodes. It does not change commissioning event deadlines or the serial read polling interval. A response timeout still closes the session; reconnect explicitly. **Restore default timeout** saves 2000 ms again.
 
 One node is selected at a time. Switching nodes stops the old subscriptions, clears displayed measurements, and loads the new configuration. Switching is unavailable during commissioning or PVT upload.
 

@@ -48,7 +48,7 @@ pub fn run() {
 
 pub fn self_test() -> Result<serde_json::Value, String> {
     use std::sync::atomic::Ordering;
-    let s = transport::Session::open("SIMULATOR", 115200, 0)?;
+    let s = transport::Session::open("SIMULATOR", 115200, 0, None)?;
     let t = s.token();
     let info = s.info(t)?;
     let initial = s.read_config(t)?;

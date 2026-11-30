@@ -5,17 +5,24 @@ import { useAppStore } from './useAppStore';
 import { useConfigStore } from './useConfigStore';
 import { useTelemetryStore } from './useTelemetryStore';
 import { useCoggingStore } from './useCoggingStore';
+import {
+  loadResponseTimeout,
+  saveResponseTimeout,
+  validResponseTimeout,
+} from '../lib/connection-settings';
 interface ConnectionStore {
   isConnected: boolean;
   isConnecting: boolean;
   selectedPort: string;
   baudrate: number;
+  responseTimeoutMs: number;
   nodeId: number;
   availablePorts: PortDetail[];
   deviceInfo: DeviceInfo | null;
   busy: boolean;
   setSelectedPort: (port: string) => void;
   setBaudrate: (baud: number) => void;
+  setResponseTimeoutMs: (timeout: number) => void;
   setNodeId: (node: number) => Promise<void>;
   fetchPorts: (silent?: boolean) => Promise<void>;
   connect: () => Promise<boolean>;
@@ -30,6 +37,7 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
   isConnecting: false,
   selectedPort: 'SIMULATOR',
   baudrate: 115200,
+  responseTimeoutMs: loadResponseTimeout(),
   nodeId: 0,
   availablePorts: [],
   deviceInfo: null,
@@ -39,6 +47,20 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
   },
   setBaudrate: (baud) => {
     if (!get().isConnected) set({ baudrate: baud });
+  },
+  setResponseTimeoutMs: (timeout) => {
+    if (get().isConnected || get().isConnecting) return;
+    if (!validResponseTimeout(timeout)) {
+      toast('error', 'Response timeout must be an integer from 100 to 60000 ms');
+      return;
+    }
+    const saved = saveResponseTimeout(timeout);
+    set({ responseTimeoutMs: timeout });
+    toast(
+      saved ? 'success' : 'warning',
+      saved ? 'Response timeout saved' : 'Response timeout set for this app session',
+      saved ? 'Used on the next connection.' : 'Application storage is unavailable.',
+    );
   },
   setNodeId: async (node) => {
     if (!Number.isInteger(node) || node < 0 || node > 255) {
@@ -93,11 +115,11 @@ export const useConnectionStore = create<ConnectionStore>((set, get) => ({
     }
   },
   connect: async () => {
-    const { selectedPort, baudrate, nodeId } = get();
+    const { selectedPort, baudrate, nodeId, responseTimeoutMs } = get();
     set({ isConnecting: true });
     useCoggingStore.getState().reset();
     try {
-      const info = await SFBridge.connectDevice(selectedPort, baudrate, nodeId);
+      const info = await SFBridge.connectDevice(selectedPort, baudrate, nodeId, responseTimeoutMs);
       useConfigStore.getState().loadConfig(await SFBridge.readConfig());
       set({ isConnected: true, isConnecting: false, deviceInfo: info });
       useTelemetryStore.getState().clearHistory();

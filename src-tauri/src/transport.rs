@@ -10,6 +10,15 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+const DEFAULT_RESPONSE_TIMEOUT_MS: u64 = 2000;
+fn response_timeout(value: Option<u64>) -> Result<Duration, String> {
+    let ms = value.unwrap_or(DEFAULT_RESPONSE_TIMEOUT_MS);
+    if !(100..=60000).contains(&ms) {
+        return Err("Response timeout must be an integer from 100 to 60000 ms".into());
+    }
+    Ok(Duration::from_millis(ms))
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PortDetail {
     pub name: String,
@@ -190,7 +199,13 @@ impl Drop for BusyGuard<'_> {
     }
 }
 impl Session {
-    pub fn open(port: &str, baudrate: u32, node: u8) -> Result<Arc<Self>, String> {
+    pub fn open(
+        port: &str,
+        baudrate: u32,
+        node: u8,
+        response_timeout_ms: Option<u64>,
+    ) -> Result<Arc<Self>, String> {
+        let timeout = response_timeout(response_timeout_ms)?;
         let link: Box<dyn Link> = if port == "SIMULATOR" {
             Box::new(DeviceSimulator::new(node))
         } else {
@@ -201,12 +216,7 @@ impl Session {
                     .map_err(|e| format!("Cannot open {port}: {e}"))?,
             ))
         };
-        Ok(Self::start(
-            link,
-            node,
-            port == "SIMULATOR",
-            Duration::from_secs(2),
-        ))
+        Ok(Self::start(link, node, port == "SIMULATOR", timeout))
     }
     pub(crate) fn start(
         link: Box<dyn Link>,
@@ -577,8 +587,8 @@ fn transact(
         if Instant::now() >= deadline {
             o.lock().diagnostics.timeouts += 1;
             return Err(format!(
-                "Response timeout at node {}, register {}",
-                r.frame.node, r.frame.address
+                "Response timeout after {} ms at node {}, register {}. For a slow CAN bridge, increase Response timeout in Settings before reconnecting.",
+                timeout.as_millis(), r.frame.node, r.frame.address
             ));
         }
         std::thread::sleep(Duration::from_millis(1));
@@ -630,6 +640,69 @@ fn worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn response_timeout_defaults_and_rejects_out_of_range_settings() {
+        assert_eq!(response_timeout(None).unwrap(), Duration::from_millis(2000));
+        for ms in [100, 5000, 60000] {
+            assert_eq!(
+                response_timeout(Some(ms)).unwrap(),
+                Duration::from_millis(ms)
+            );
+        }
+        for ms in [0, 99, 60001, u64::MAX] {
+            assert!(Session::open("SIMULATOR", 115200, 0, Some(ms)).is_err());
+        }
+    }
+
+    #[test]
+    fn configured_timeout_accepts_delayed_can_response_without_retrying() {
+        struct Delayed {
+            ready: Option<Instant>,
+            response: Vec<u8>,
+        }
+        impl Link for Delayed {
+            fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
+                self.ready = Some(Instant::now() + Duration::from_millis(120));
+                self.response = Frame {
+                    kind: RESPONSE,
+                    node: bytes[4],
+                    address: bytes[5],
+                    data: vec![0],
+                }
+                .bytes();
+                Ok(())
+            }
+            fn receive(&mut self) -> Result<Vec<u8>, String> {
+                if self.ready.is_some_and(|ready| Instant::now() >= ready) {
+                    self.ready = None;
+                    return Ok(std::mem::take(&mut self.response));
+                }
+                Ok(vec![])
+            }
+        }
+        for (ms, succeeds) in [(30, false), (500, true)] {
+            let s = Session::start(
+                Box::new(Delayed {
+                    ready: None,
+                    response: vec![],
+                }),
+                7,
+                false,
+                Duration::from_millis(ms),
+            );
+            let result = s.write(102, &[0.], s.token());
+            assert_eq!(result.is_ok(), succeeds);
+            if let Err(error) = result {
+                assert!(error.contains("after 30 ms at node 7, register 102"));
+            } else {
+                assert!(s.diagnostics().connected);
+            }
+            assert_eq!(s.diagnostics().packets_tx, 1);
+            assert_eq!(s.diagnostics().timeouts, if succeeds { 0 } else { 1 });
+            s.close();
+        }
+    }
+
     struct Mock {
         frames: VecDeque<Vec<u8>>,
         behavior: u8,

@@ -1,6 +1,6 @@
 [package]
 name = "sf-tools"
-version = "0.2.4"
+version = "0.2.5"
 description = "SF-Tools - Motor Controller Configuration and Diagnostic Tool"
 authors = ["SF Robotics"]
 license = "MIT"

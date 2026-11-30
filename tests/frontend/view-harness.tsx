@@ -11,12 +11,15 @@ import { useDeviceStore } from '../../src/stores/useDeviceStore';
 import { useCoggingStore, type CoggingStore } from '../../src/stores/useCoggingStore';
 import { SFBridge } from '../../src/lib/tauri-bridge';
 import * as coggingModel from '../../src/lib/cogging-model';
+import { useTelemetryStore } from '../../src/stores/useTelemetryStore';
+export * as connectionSettings from '../../src/lib/connection-settings';
 export { startPortDiscovery } from '../../src/lib/port-discovery';
 export const coggingHarness = {
   useCoggingStore,
   useConfigStore,
   useConnectionStore,
   useAppStore,
+  useTelemetryStore,
   SFBridge,
   coggingModel,
 };

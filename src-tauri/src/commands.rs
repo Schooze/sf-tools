@@ -53,10 +53,11 @@ pub async fn connect_device(
     port: String,
     baudrate: u32,
     node_id: u8,
+    response_timeout_ms: Option<u64>,
     state: State<'_, AppState>,
 ) -> Result<DeviceInfo, String> {
     let s = blocking(move || {
-        let s = Session::open(&port, baudrate, node_id)?;
+        let s = Session::open(&port, baudrate, node_id, response_timeout_ms)?;
         match s.info(s.token()).and_then(|info| {
             s.clear_remote_streams(s.token())?;
             Ok(info)

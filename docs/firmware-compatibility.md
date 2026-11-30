@@ -1,6 +1,6 @@
 # Firmware compatibility
 
-SF-Tools 0.2.4 targets **SF-Motion 0.3.0**, [commit 2e58c941620b2fbd82c751d390fcecee27f16ece](https://github.com/sirojudinMunir/sf-motion/commit/2e58c941620b2fbd82c751d390fcecee27f16ece), dated 21 November 2026. Older protocols are not supported.
+SF-Tools 0.2.5 targets **SF-Motion 0.3.0**, [commit 2e58c941620b2fbd82c751d390fcecee27f16ece](https://github.com/sirojudinMunir/sf-motion/commit/2e58c941620b2fbd82c751d390fcecee27f16ece), dated 21 November 2026. Older protocols are not supported.
 
 ## Feature matrix
 

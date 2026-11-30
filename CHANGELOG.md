@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5 - 2026-11-30
+
+- Add a saved response timeout in Settings for USB serial and USB-to-CAN sessions. Keep the 2000 ms default and allow 100–60000 ms per request, including handshake and node changes.
+- Validate timeout values in the interface and backend; require disconnect before changing them. Include the active timeout and reconnection guidance in timeout errors.
+- Add delayed-response, validation, persistence, and connection-setting regression coverage. No board firmware update is required.
+
 ## 0.2.4 - 2026-11-29
 
 - Refresh the serial-port list automatically while disconnected, including devices attached after startup. Preserve an available selection, prevent overlapping scans, and retain manual refresh and explicit Connect.
